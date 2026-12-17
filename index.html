@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1a.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Business Empire — BUY • BUILD • GROW • WIN</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -153,7 +153,7 @@
   <div id="screen-splash" class="screen-layer flex flex-col items-center justify-between p-6 bg-gradient-to-b from-[#0c276b]/85 via-[#133894]/70 to-[#06112e]/95">
     <div class="w-full flex justify-between items-center text-xs text-blue-200/80 font-semibold">
       <span>PREMIUM 3D INDIAN EDITION</span>
-      <span>v2.5 • ONLINE + ₹ EDITION</span>
+      <span>v2.6 • LIVE SYNC FIXED</span>
     </div>
     <div class="flex flex-col items-center text-center my-auto animate-float">
       <div class="relative mb-2">
@@ -230,7 +230,7 @@
       </div>
 
       <div class="w-full mt-4 p-2.5 rounded-xl bg-blue-950/70 border border-blue-400/25 text-[11px] text-blue-200 text-left leading-relaxed">
-        <strong class="text-amber-300">🔒 Real Google Auth:</strong> Real Google login ke liye <code class="text-emerald-300">USER_FIREBASE_CONFIG</code> add karein. Bina account ke khelne ke liye <strong class="text-emerald-300">Guest</strong> dabao!
+        <strong class="text-amber-300">🔒 Real Google Auth:</strong> Real Google login ke liye <code class="text-emerald-300">USER_FIREBASE_CONFIG</code> active hai. Bina account ke khelne ke liye <strong class="text-emerald-300">Guest</strong> dabao!
       </div>
 
       <label class="mt-4 flex items-center justify-center gap-2 text-xs text-blue-200 cursor-pointer">
@@ -429,7 +429,7 @@
         <button onclick="app.openTradeModal()" class="btn-glossy btn-purple px-3 py-2 text-xs sm:text-sm flex items-center gap-1">
           <span>🤝</span><span class="hidden sm:inline">Sauda</span>
         </button>
-        <button onclick="app.openMyPropertiesModal(0)" class="btn-glossy btn-green px-3 py-2 text-xs sm:text-sm flex items-center gap-1">
+        <button onclick="app.openMyPropertiesModal()" class="btn-glossy btn-green px-3 py-2 text-xs sm:text-sm flex items-center gap-1">
           <span>🏠</span><span>Mere Ghar (<span id="hud-owned-count">0</span>)</span>
         </button>
         <button onclick="app.openModal('modal-pause')" class="btn-glossy btn-red p-2.5 text-xs sm:text-sm">☰</button>
@@ -800,7 +800,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const USER_FIREBASE_CONFIG = {
       apiKey: "AIzaSyBO0NiTbXipriOf6mg9I13AykSlDB51WbM",
@@ -816,7 +816,7 @@
     window.firebaseAuthInstance = null;
     window.firebaseProvider = null;
     window.firebaseDb = null;
-    window.onlineSync = { ready: false, roomCode: null, unsub: null };
+    window.onlineSync = { ready: false, roomCode: null, unsub: null, myUid: null };
 
     if (isConfigured) {
       try {
@@ -830,6 +830,10 @@
         onAuthStateChanged(window.firebaseAuthInstance, (user) => {
           const cs = document.getElementById('menu-cloud-status');
           if (cs) cs.textContent = user ? 'LIVE ✅' : 'Ready';
+          if (user) {
+            window.onlineSync.myUid = user.uid;
+            if (window.app) window.app.profile.uid = user.uid;
+          }
           if (user && !user.isAnonymous && window.app) {
             window.app.onGoogleAuthSuccess(user);
           }
@@ -839,12 +843,15 @@
       }
     }
 
-    // Ensure every player (Google OR Guest) has a Firebase Auth UID for Firestore rooms
     async function ensureAuthForOnline() {
       if (!window.firebaseAuthInstance) return null;
-      if (window.firebaseAuthInstance.currentUser) return window.firebaseAuthInstance.currentUser;
+      if (window.firebaseAuthInstance.currentUser) {
+        window.onlineSync.myUid = window.firebaseAuthInstance.currentUser.uid;
+        return window.firebaseAuthInstance.currentUser;
+      }
       try {
         const cred = await signInAnonymously(window.firebaseAuthInstance);
+        window.onlineSync.myUid = cred.user.uid;
         return cred.user;
       } catch (e) {
         console.error("Anonymous auth for room failed:", e);
@@ -855,21 +862,26 @@
     window.createCloudRoom = async (roomCode, hostName, hostAvatar) => {
       if (!window.firebaseDb) return { ok: false, msg: "Firebase ready nahi hai!" };
       const user = await ensureAuthForOnline();
-      const playerObj = { uid: user?.uid || ('host_' + Date.now()), name: hostName, avatar: hostAvatar, isHost: true, ready: true };
+      const uid = user?.uid || ('host_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+      window.onlineSync.myUid = uid;
+      if (window.app) window.app.profile.uid = uid;
+
+      const playerObj = { uid, name: hostName, avatar: hostAvatar, isHost: true, ready: true };
       const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", String(roomCode).trim());
       try {
         await setDoc(roomRef, {
           roomCode: String(roomCode).trim(),
           status: 'waiting',
           createdAt: Date.now(),
-          players: [playerObj]
+          players: [playerObj],
+          gameState: null
         });
         window.onlineSync.roomCode = String(roomCode).trim();
         if (window.onlineSync.unsub) window.onlineSync.unsub();
         window.onlineSync.unsub = onSnapshot(roomRef, (snap) => {
           if (snap.exists() && window.app) window.app.handleCloudRoomUpdate(snap.data());
         }, (err) => console.error("Room listen error:", err));
-        return { ok: true, players: [playerObj] };
+        return { ok: true, players: [playerObj], uid };
       } catch (err) {
         console.error("createCloudRoom error:", err);
         return { ok: false, msg: err?.message || "Room create nahi hua." };
@@ -880,14 +892,17 @@
       if (!window.firebaseDb) return { ok: false, msg: "Firebase ready nahi hai!" };
       const cleanCode = String(roomCode).trim();
       const user = await ensureAuthForOnline();
+      const uid = user?.uid || ('guest_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+      window.onlineSync.myUid = uid;
+      if (window.app) window.app.profile.uid = uid;
+
       const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", cleanCode);
       try {
         const snap = await getDoc(roomRef);
         if (!snap.exists()) return { ok: false, msg: `Room ${cleanCode} nahi mila! Sahi 6-digit code daalo.` };
         const data = snap.data();
-        const uid = user?.uid || ('guest_' + Math.random().toString(36).slice(2, 9));
         const existing = Array.isArray(data.players) ? [...data.players] : [];
-        const alreadyIn = existing.some(p => p.uid === uid || p.name === playerName);
+        const alreadyIn = existing.some(p => p.uid === uid);
         if (!alreadyIn) {
           existing.push({ uid, name: playerName, avatar: playerAvatar, isHost: false, ready: false });
           await updateDoc(roomRef, { players: existing });
@@ -897,7 +912,7 @@
         window.onlineSync.unsub = onSnapshot(roomRef, (s) => {
           if (s.exists() && window.app) window.app.handleCloudRoomUpdate(s.data());
         }, (err) => console.error("Room listen error:", err));
-        return { ok: true, players: existing };
+        return { ok: true, players: existing, uid };
       } catch (err) {
         console.error("joinCloudRoom error:", err);
         return { ok: false, msg: err?.message || "Room join nahi hua. Firestore rules check karo." };
@@ -927,12 +942,6 @@
         await signOut(window.firebaseAuthInstance).catch(() => {});
       }
     };
-  </script>
-
-  <script>
-    /* ============================================================================
-       INDIAN RUPEE FORMATTER (₹1,50,000 STYLE)
-       ============================================================================ */
   </script>
 
   <!-- MAIN GAME LOGIC -->
@@ -1409,12 +1418,26 @@
         this.phase = 'ROLL'; this.consecutiveDoubles = 0; this.freeParkingPot = 10000;
         this.ledger = []; this.selectedTileIdx = null; this.aiDifficulty = 'Medium';
         this.aiTimer = null; this.spotlightTileIdx = null; this.spotlightCallback = null;
+        this.lastRemoteUpdateTs = 0; this.lastDice = [6, 6];
       }
-      startNewMatch({ mode, playersConfig, aiDifficulty = 'Medium' }) {
+
+      getMyPlayerId() {
+        if (this.mode !== 'ONLINE') return 0;
+        const myUid = window.onlineSync?.myUid || app.profile.uid;
+        if (myUid) {
+          const byUid = this.players.find(p => p.uid && p.uid === myUid);
+          if (byUid) return byUid.id;
+        }
+        const byName = this.players.find(p => p.name === app.profile.username);
+        return byName ? byName.id : 0;
+      }
+
+      startNewMatch({ mode, playersConfig, aiDifficulty = 'Medium', isHostInit = false }) {
         if (this.aiTimer) clearTimeout(this.aiTimer);
         this.active = true; this.mode = mode; this.aiDifficulty = aiDifficulty;
         this.round = 1; this.currentPlayerIdx = 0; this.phase = 'ROLL';
         this.consecutiveDoubles = 0; this.freeParkingPot = 10000; this.ledger = []; this.tileStates = {};
+        this.lastRemoteUpdateTs = 0; this.lastDice = [6, 6];
         this.hideSpotlightCardOnly();
         BOARD_TILES.forEach((t, i) => {
           if (t.type === 'property') this.tileStates[i] = { ownerId: null, buildingLevel: 0, mortgaged: false };
@@ -1422,7 +1445,11 @@
         });
         const pal = [{ hex: 0x3b82f6, css: '#3b82f6' }, { hex: 0xef4444, css: '#ef4444' }, { hex: 0x22c55e, css: '#22c55e' }, { hex: 0xa855f7, css: '#a855f7' }];
         this.players = playersConfig.map((cfg, idx) => ({
-          id: idx, name: cfg.name, avatar: cfg.avatar, isAI: !!cfg.isAI,
+          id: idx,
+          uid: cfg.uid || '',
+          name: cfg.name,
+          avatar: cfg.avatar,
+          isAI: !!cfg.isAI,
           cash: 150000, debt: 0, pos: 0, inJail: false, jailTurns: 0, bankrupt: false,
           hexColor: pal[idx % 4].hex, cssColor: pal[idx % 4].css
         }));
@@ -1430,39 +1457,70 @@
         document.getElementById('game-log').innerHTML = '';
         this.logEvent('🏁 Match shuru! Har khiladi ko ₹1,50,000 mile hain.');
         this.addLedger('Shuruati Capital', '+₹1,50,000', 'text-emerald-400');
-        app.showScreen('screen-game'); this.updateHUD(); this.scheduleAiIfNeeded();
+        app.showScreen('screen-game');
+        this.updateHUD();
+        if (this.mode === 'ONLINE' && isHostInit) {
+          this.pushOnlineState('🏁 Online Match shuru hua!');
+        }
+        this.scheduleAiIfNeeded();
       }
+
       get currentPlayer() { return this.players[this.currentPlayerIdx]; }
+
       isMyOnlineTurn() {
         if (this.mode !== 'ONLINE') return true;
-        return this.currentPlayer && this.currentPlayer.name === app.profile.username;
+        const cp = this.currentPlayer;
+        if (!cp) return false;
+        const myUid = window.onlineSync?.myUid || app.profile.uid;
+        if (cp.uid && myUid) return cp.uid === myUid;
+        return cp.name === app.profile.username;
       }
-      pushOnlineState() {
+
+      pushOnlineState(lastEventMsg = null) {
         if (this.mode !== 'ONLINE' || !window.onlineSync?.ready || !window.onlineSync?.roomCode) return;
+        const now = Date.now();
+        this.lastRemoteUpdateTs = now;
         const payload = {
           currentPlayerIdx: this.currentPlayerIdx,
           round: this.round,
           phase: this.phase,
           freeParkingPot: this.freeParkingPot,
+          lastDice: this.lastDice,
+          lastEvent: lastEventMsg,
           players: this.players.map(p => ({
-            id: p.id, name: p.name, avatar: p.avatar, isAI: p.isAI,
+            id: p.id, uid: p.uid || '', name: p.name, avatar: p.avatar, isAI: p.isAI,
             cash: p.cash, debt: p.debt, pos: p.pos,
             inJail: p.inJail, jailTurns: p.jailTurns, bankrupt: p.bankrupt,
             hexColor: p.hexColor, cssColor: p.cssColor
           })),
           tileStates: this.tileStates,
-          updatedAt: Date.now()
+          updatedAt: now
         };
         window.updateCloudRoom({ gameState: payload });
       }
+
       applyRemoteState(gs) {
         if (!gs || !Array.isArray(gs.players)) return;
+        // Ignore duplicate/self/older snapshots so state never repeats or stutters
+        if (gs.updatedAt && gs.updatedAt <= this.lastRemoteUpdateTs) return;
+        this.lastRemoteUpdateTs = gs.updatedAt || Date.now();
+
+        const oldTurnIdx = this.currentPlayerIdx;
         const oldCash = {};
         this.players.forEach(p => { oldCash[p.id] = p.cash; });
+
         this.currentPlayerIdx = gs.currentPlayerIdx ?? this.currentPlayerIdx;
         this.round = gs.round ?? this.round;
         this.phase = gs.phase ?? this.phase;
         this.freeParkingPot = gs.freeParkingPot ?? this.freeParkingPot;
+        if (Array.isArray(gs.lastDice) && gs.lastDice.length === 2) {
+          this.lastDice = gs.lastDice;
+          document.getElementById('die1-badge').textContent = gs.lastDice[0];
+          document.getElementById('die2-badge').textContent = gs.lastDice[1];
+          document.getElementById('dice-total-text').textContent = gs.lastDice[0] + gs.lastDice[1];
+        }
+        if (gs.lastEvent) this.logEvent(gs.lastEvent);
+
         this.players = gs.players;
         board3D.playersCache = this.players;
         if (board3D.is3D && board3D.tokenMeshes.length !== this.players.length) {
@@ -1487,21 +1545,27 @@
         });
         board3D.renderFallbackTokens();
         this.updateHUD();
-        if (this.mode === 'ONLINE' && this.isMyOnlineTurn() && this.phase === 'ROLL') {
+
+        if (this.mode === 'ONLINE' && oldTurnIdx !== this.currentPlayerIdx && this.isMyOnlineTurn() && this.phase === 'ROLL') {
           app.toast(`🎲 Tumhari Baari Hai (${this.currentPlayer.name})! Dice Ghumaao!`, 'gold');
           sfx.click();
         }
       }
+
       endTurn() {
         if (!this.isMyOnlineTurn()) { app.toast(`Abhi ${this.currentPlayer.name} ki baari hai!`, 'red'); return; }
-        if (this.phase === 'MOVING') return; this.hideSpotlightCardOnly(); board3D.setCameraFocus('overview'); this.consecutiveDoubles = 0;
+        if (this.phase === 'MOVING') return;
+        this.hideSpotlightCardOnly();
+        board3D.setCameraFocus('overview');
+        this.consecutiveDoubles = 0;
         let next = (this.currentPlayerIdx + 1) % this.players.length;
         if (next <= this.currentPlayerIdx) this.round++;
         if (this.round > this.maxRounds) { this.finishMatchEarly(); return; }
         this.currentPlayerIdx = next; this.phase = 'ROLL';
-        this.logEvent(`⏭️ Ab ${this.currentPlayer.name} ki baari hai!`);
+        const msg = `⏭️ Ab ${this.currentPlayer.name} ki baari hai!`;
+        this.logEvent(msg);
         this.updateHUD();
-        this.pushOnlineState();
+        this.pushOnlineState(msg);
         this.scheduleAiIfNeeded();
       }
 
@@ -1521,10 +1585,10 @@
         const d1 = Math.floor(Math.random() * 6) + 1;
         const d2 = Math.floor(Math.random() * 6) + 1;
         const total = d1 + d2;
+        this.lastDice = [d1, d2];
         sfx.dice();
         document.getElementById('dice-total-text').textContent = total;
         this.updateHUD();
-        this.pushOnlineState();
 
         board3D.rollDice3D(d1, d2, () => {
           document.getElementById('die1-badge').textContent = d1;
@@ -1552,7 +1616,6 @@
           sfx.step();
           board3D.movePlayerTokenVisual(p.id, p.pos, true, true);
           this.updateHUD();
-          this.pushOnlineState();
 
           if (moved >= steps) {
             clearInterval(stepInterval);
@@ -1566,14 +1629,17 @@
         const tile = BOARD_TILES[tileIdx];
         if (!tile) { this.phase = 'ACTION'; this.updateHUD(); this.pushOnlineState(); return; }
         board3D.focusOnTileCloseUp(tileIdx);
+        let eventMsg = `🎲 ${p.name} → ${tile.name}`;
 
         if (tile.type === 'property') {
           const st = this.tileStates[tileIdx];
           if (st.ownerId === null) {
+            this.phase = 'ACTION';
+            this.updateHUD();
+            this.pushOnlineState(eventMsg);
             this.showSpotlightCard(tileIdx, () => {
               this.phase = 'ACTION';
               this.updateHUD();
-              this.pushOnlineState();
             });
             if (p.isAI) {
               setTimeout(() => {
@@ -1591,7 +1657,8 @@
             sfx.playCashOut();
             this.spawnCashDeltaBadge(p.id, -rent);
             if (owner) this.spawnCashDeltaBadge(owner.id, rent);
-            this.logEvent(`💸 ${p.name} ne ${owner?.name || 'Owner'} ko ${formatINR(rent)} rent diya (${tile.name}).`);
+            eventMsg = `💸 ${p.name} ne ${owner?.name || 'Owner'} ko ${formatINR(rent)} rent diya (${tile.name}).`;
+            this.logEvent(eventMsg);
             this.addLedger(`${p.name} Rent (${tile.name})`, `-${formatINR(rent)}`, 'text-red-400');
           }
         } else if (tile.type === 'tax') {
@@ -1599,13 +1666,15 @@
           this.freeParkingPot += tile.amount;
           sfx.playCashOut();
           this.spawnCashDeltaBadge(p.id, -tile.amount);
-          this.logEvent(`💸 ${p.name} ne ${formatINR(tile.amount)} tax bhara.`);
+          eventMsg = `💸 ${p.name} ne ${formatINR(tile.amount)} tax bhara.`;
+          this.logEvent(eventMsg);
           this.addLedger(`${p.name} Tax`, `-${formatINR(tile.amount)}`, 'text-red-400');
         } else if (tile.type === 'bonus') {
           p.cash += tile.amount;
           sfx.playCashIn();
           this.spawnCashDeltaBadge(p.id, tile.amount);
-          this.logEvent(`💰 ${p.name} ko ${formatINR(tile.amount)} bonus mila!`);
+          eventMsg = `💰 ${p.name} ko ${formatINR(tile.amount)} bonus mila!`;
+          this.logEvent(eventMsg);
           this.addLedger(`${p.name} Bonus`, `+${formatINR(tile.amount)}`, 'text-emerald-400');
         } else if (tile.type === 'parking') {
           if (this.freeParkingPot > 0) {
@@ -1614,12 +1683,14 @@
             this.freeParkingPot = 0;
             sfx.playCashIn();
             this.spawnCashDeltaBadge(p.id, pot);
-            this.logEvent(`🅿️ ${p.name} ne Free Parking jackpot ${formatINR(pot)} jeeta!`);
+            eventMsg = `🅿️ ${p.name} ne Free Parking jackpot ${formatINR(pot)} jeeta!`;
+            this.logEvent(eventMsg);
           }
         } else if (tile.type === 'gotojail') {
           p.pos = 10; p.inJail = true; p.jailTurns = 1;
           board3D.movePlayerTokenVisual(p.id, 10, false, true);
-          this.logEvent(`🚨 ${p.name} seedha Central Jail gaya!`);
+          eventMsg = `🚨 ${p.name} seedha Central Jail gaya!`;
+          this.logEvent(eventMsg);
         } else if (tile.type === 'chance' || tile.type === 'community') {
           const deck = tile.type === 'chance' ? CHANCE_CARDS : COMMUNITY_CARDS;
           const card = deck[Math.floor(Math.random() * deck.length)];
@@ -1632,6 +1703,7 @@
             p.pos = card.moveTo;
             board3D.movePlayerTokenVisual(p.id, p.pos, false, true);
           }
+          eventMsg = `🎴 ${p.name}: ${card.title}`;
           this.logEvent(`🎴 ${p.name}: ${card.title} (${card.desc})`);
           if (!p.isAI) {
             document.getElementById('card-deck-badge').textContent = card.deck;
@@ -1644,7 +1716,7 @@
 
         this.phase = 'ACTION';
         this.updateHUD();
-        this.pushOnlineState();
+        this.pushOnlineState(eventMsg);
         if (p.isAI) {
           this.aiTimer = setTimeout(() => this.endTurn(), 900);
         }
@@ -1700,11 +1772,12 @@
         sfx.buy();
         this.spawnCashDeltaBadge(p.id, -tile.price);
         board3D.updateTileVisuals(idx, p.hexColor, 0, false);
-        this.logEvent(`🏠 ${p.name} ne ${tile.name} ${formatINR(tile.price)} mein kharida!`);
+        const msg = `🏠 ${p.name} ne ${tile.name} ${formatINR(tile.price)} mein kharida!`;
+        this.logEvent(msg);
         this.addLedger(`${p.name} Kharid (${tile.name})`, `-${formatINR(tile.price)}`, 'text-red-400');
         app.closeModal('modal-property');
         this.updateHUD();
-        this.pushOnlineState();
+        this.pushOnlineState(msg);
       }
 
       calculateTileRent(tileIdx) {
@@ -1766,9 +1839,10 @@
         sfx.build();
         this.spawnCashDeltaBadge(p.id, -tile.buildCost);
         board3D.updateTileVisuals(idx, p.hexColor, st.buildingLevel, st.mortgaged);
-        this.logEvent(`🏗️ ${p.name} ne ${tile.name} par upgrade kiya! Level: ${st.buildingLevel}`);
+        const msg = `🏗️ ${p.name} ne ${tile.name} par upgrade kiya! Level: ${st.buildingLevel}`;
+        this.logEvent(msg);
         this.updateHUD();
-        this.pushOnlineState();
+        this.pushOnlineState(msg);
         this.inspectTile(idx);
       }
 
@@ -1785,7 +1859,7 @@
         this.spawnCashDeltaBadge(p.id, refund);
         board3D.updateTileVisuals(idx, p.hexColor, st.buildingLevel, st.mortgaged);
         this.updateHUD();
-        this.pushOnlineState();
+        this.pushOnlineState(`🏠 ${p.name} ne ${tile.name} par ghar becha (+${formatINR(refund)})`);
         this.inspectTile(idx);
       }
 
@@ -1808,32 +1882,34 @@
       }
 
       takeBankLoan(amt) {
-        const p = this.players[0] || this.currentPlayer;
+        const p = this.players[this.getMyPlayerId()] || this.currentPlayer;
         if (!p || p.debt + amt > 100000) { app.toast('Loan limit ₹1,00,000 hai!', 'red'); return; }
         p.cash += amt; p.debt += Math.round(amt * 1.1);
         sfx.playCashIn(); this.spawnCashDeltaBadge(p.id, amt);
         this.addLedger('Bank Loan Liya', `+${formatINR(amt)}`, 'text-emerald-400');
-        app.refreshBankModal(); this.updateHUD(); this.pushOnlineState();
+        app.refreshBankModal(); this.updateHUD();
+        this.pushOnlineState(`🏦 ${p.name} ne ${formatINR(amt)} bank loan liya.`);
       }
 
       repayBankLoan(amt) {
-        const p = this.players[0] || this.currentPlayer;
+        const p = this.players[this.getMyPlayerId()] || this.currentPlayer;
         if (!p || p.debt <= 0 || p.cash < amt) return;
         const pay = Math.min(amt, p.debt);
         p.cash -= pay; p.debt -= pay;
         sfx.playCashOut(); this.spawnCashDeltaBadge(p.id, -pay);
         this.addLedger('Bank Loan Chukaya', `-${formatINR(pay)}`, 'text-red-400');
-        app.refreshBankModal(); this.updateHUD(); this.pushOnlineState();
+        app.refreshBankModal(); this.updateHUD();
+        this.pushOnlineState(`🏦 ${p.name} ne ${formatINR(pay)} loan chukaya.`);
       }
 
       repayAllBankLoan() {
-        const p = this.players[0] || this.currentPlayer;
+        const p = this.players[this.getMyPlayerId()] || this.currentPlayer;
         if (!p || p.debt <= 0) return;
         this.repayBankLoan(p.debt);
       }
 
       testCashDelta(amt) {
-        const p = this.players[0] || this.currentPlayer;
+        const p = this.players[this.getMyPlayerId()] || this.currentPlayer;
         if (!p) return;
         p.cash += amt;
         if (amt >= 0) sfx.playCashIn(); else sfx.playCashOut();
@@ -1843,13 +1919,13 @@
       }
 
       testClaimCurrentPlot() {
-        const p = this.players[0] || this.currentPlayer;
+        const p = this.players[this.getMyPlayerId()] || this.currentPlayer;
         if (!p) return;
         const tile = BOARD_TILES[p.pos];
         if (tile && tile.type === 'property' && this.tileStates[p.pos].ownerId === null) {
           this.tileStates[p.pos].ownerId = p.id;
           board3D.updateTileVisuals(p.pos, p.hexColor, 0, false);
-          this.updateHUD(); this.pushOnlineState();
+          this.updateHUD(); this.pushOnlineState(`🎁 ${p.name} ne ${tile.name} free claim kiya!`);
           app.toast(`${tile.name} FREE mein mil gaya!`, 'green');
         } else {
           app.toast('Kisi khaali plot par khade hokar test karo!', 'gold');
@@ -1866,7 +1942,7 @@
         if (!p || !p.inJail || p.cash < 5000) return;
         p.cash -= 5000; p.inJail = false; p.jailTurns = 0;
         sfx.playCashOut(); this.spawnCashDeltaBadge(p.id, -5000);
-        this.updateHUD(); this.pushOnlineState();
+        this.updateHUD(); this.pushOnlineState(`🔓 ${p.name} ne ₹5,000 bail dekar Jail se nikla!`);
       }
 
       spawnCashDeltaBadge(playerId, delta) {
@@ -1904,6 +1980,7 @@
       }
 
       updateHUD() {
+        const myPid = this.getMyPlayerId();
         const cont = document.getElementById('hud-players');
         if (cont) {
           cont.innerHTML = this.players.map(p => {
@@ -1921,7 +1998,7 @@
         const rEl = document.getElementById('hud-round');
         if (rEl) rEl.textContent = `${this.round} / ${this.maxRounds}`;
         const ownedEl = document.getElementById('hud-owned-count');
-        if (ownedEl) ownedEl.textContent = this.getOwnedPropertiesForPlayer(0).length;
+        if (ownedEl) ownedEl.textContent = this.getOwnedPropertiesForPlayer(myPid).length;
 
         const cp = this.currentPlayer;
         const myTurn = this.isMyOnlineTurn();
@@ -1950,7 +2027,8 @@
         const ranked = [...this.players].sort((a, b) => this.calcPlayerNetWorth(b) - this.calcPlayerNetWorth(a));
         document.getElementById('res-headline').textContent = `${ranked[0].name} JEET GAYA!`;
         document.getElementById('res-rankings').innerHTML = ranked.map((p, i) => `<div class="flex justify-between p-2.5 rounded-xl bg-[#08173d] border border-blue-400/30"><span>#${i+1} ${p.name}</span><span class="font-bold text-emerald-400">${formatINR(this.calcPlayerNetWorth(p))}</span></div>`).join('');
-        app.recordMatchResult(ranked[0].id === 0, this.calcPlayerNetWorth(this.players[0]));
+        const myPid = this.getMyPlayerId();
+        app.recordMatchResult(ranked[0].id === myPid, this.calcPlayerNetWorth(this.players[myPid]));
         sfx.win();
         app.openModal('modal-results');
       }
@@ -2029,11 +2107,11 @@
           return;
         }
         if (window.location.protocol === 'file:') {
-          this.showAuthError('Direct file:// par Firebase block ho jaata hai! Game ko VS Code Live Server (http://127.0.0.1:5500) ya Netlify par chalao.');
+          this.showAuthError('Direct file:// par Firebase block ho jaata hai! Game ko Live Server ya GitHub Pages/Vercel par chalao.');
           return;
         }
         if (!window.triggerFirebaseGoogleSignIn) {
-          this.showAuthError('Firebase load nahi hua! Internet check karo aur page ko http:// (Live Server / Hosting) par refresh karo.');
+          this.showAuthError('Firebase load nahi hua! Internet check karo aur refresh karo.');
           return;
         }
         const btn = document.getElementById('btn-google-login');
@@ -2208,7 +2286,7 @@
         if (!isCreate) return;
         const code = String(Math.floor(100000 + Math.random() * 900000));
         this.isOnlineHost = true;
-        this.lobbyPlayers = [{ name: this.profile.username, avatar: this.profile.avatar, isHost: true, ready: true }];
+        this.lobbyPlayers = [{ uid: this.profile.uid || window.onlineSync?.myUid || '', name: this.profile.username, avatar: this.profile.avatar, isHost: true, ready: true }];
         document.getElementById('lobby-room-code').textContent = code;
         this.renderLobbyPlayers();
         this.showScreen('screen-lobby');
@@ -2217,6 +2295,10 @@
           if (!res.ok) {
             this.toast('Online sync error: ' + res.msg, 'red');
           } else {
+            if (Array.isArray(res.players)) {
+              this.lobbyPlayers = res.players;
+              this.renderLobbyPlayers();
+            }
             this.toast(`Room ${code} ban gaya! Dost/Bhai ko bhejo.`, 'green');
           }
         }
@@ -2238,9 +2320,16 @@
         this.toast(`Room ${code} join kar liya!`, 'green');
       }
       handleCloudRoomUpdate(data) {
-        if (Array.isArray(data.players)) { this.lobbyPlayers = data.players; this.renderLobbyPlayers(); }
+        if (Array.isArray(data.players)) {
+          this.lobbyPlayers = data.players;
+          this.renderLobbyPlayers();
+        }
         if (data.status === 'started' && !game.active) {
-          game.startNewMatch({ mode: 'ONLINE', playersConfig: this.lobbyPlayers.map(p => ({ name: p.name, avatar: p.avatar, isAI: false })) });
+          game.startNewMatch({
+            mode: 'ONLINE',
+            isHostInit: false,
+            playersConfig: this.lobbyPlayers.map(p => ({ uid: p.uid || '', name: p.name, avatar: p.avatar, isAI: false }))
+          });
         }
         if (data.gameState && game.active && game.mode === 'ONLINE') {
           game.applyRemoteState(data.gameState);
@@ -2250,7 +2339,8 @@
         document.getElementById('lobby-players-list').innerHTML = this.lobbyPlayers.map(p => `<div class="flex items-center justify-between bg-[#08173d] border border-blue-400/35 rounded-xl px-3.5 py-2.5"><div class="flex items-center gap-3"><span class="w-9 h-9 rounded-xl bg-blue-700 flex items-center justify-center text-xl">${p.avatar}</span><span class="font-bold text-sm text-white">${p.name}</span></div><span class="px-3 py-1 rounded-full text-xs font-extrabold ${p.ready ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-amber-950'}">${p.isHost ? 'Host' : (p.ready ? 'Ready' : 'Wait')}</span></div>`).join('');
       }
       async toggleMyReady() {
-        const me = this.lobbyPlayers.find(p => p.name === this.profile.username);
+        const myUid = window.onlineSync?.myUid || this.profile.uid;
+        const me = this.lobbyPlayers.find(p => (myUid && p.uid === myUid) || p.name === this.profile.username);
         if (me) me.ready = !me.ready;
         this.renderLobbyPlayers();
         if (window.onlineSync?.ready && window.onlineSync?.roomCode) {
@@ -2259,9 +2349,13 @@
         this.toast(me?.ready ? 'Tum Ready ho gaye!' : 'Wait mode par ho.', 'green');
       }
       async hostStartOnlineMatch() {
-        if (window.onlineSync && window.onlineSync.ready && window.onlineSync.roomCode) await window.updateCloudRoom({ status: 'started' });
-        const roster = this.lobbyPlayers.length >= 2 ? this.lobbyPlayers.map(p => ({ name: p.name, avatar: p.avatar, isAI: false })) : [{ name: this.profile.username, avatar: this.profile.avatar, isAI: false }, { name: 'Bhai / Dost', avatar: '🤴', isAI: true }];
-        game.startNewMatch({ mode: 'ONLINE', playersConfig: roster });
+        const roster = this.lobbyPlayers.length >= 2
+          ? this.lobbyPlayers.map(p => ({ uid: p.uid || '', name: p.name, avatar: p.avatar, isAI: false }))
+          : [{ uid: this.profile.uid || window.onlineSync?.myUid || '', name: this.profile.username, avatar: this.profile.avatar, isAI: false }, { uid: '', name: 'Bhai / Dost', avatar: '🤴', isAI: true }];
+        if (window.onlineSync && window.onlineSync.ready && window.onlineSync.roomCode) {
+          await window.updateCloudRoom({ status: 'started' });
+        }
+        game.startNewMatch({ mode: 'ONLINE', playersConfig: roster, isHostInit: true });
       }
       leaveOnlineLobby() { if (window.onlineSync?.unsub) window.onlineSync.unsub(); this.showScreen('screen-modes'); }
       copyRoomCode() {
@@ -2270,23 +2364,28 @@
         this.toast(`Code Copy Ho Gaya: ${code}`, 'gold');
       }
       refreshBankModal() {
-        const h = game.players[0] || game.currentPlayer; if (!h) return;
+        const h = game.players[game.getMyPlayerId()] || game.currentPlayer; if (!h) return;
         document.getElementById('bank-cash').textContent = formatINR(h.cash);
         document.getElementById('bank-debt').textContent = formatINR(h.debt);
         document.getElementById('bank-networth').textContent = formatINR(game.calcPlayerNetWorth(h));
         document.getElementById('bank-remaining-limit').textContent = `Bacha: ${formatINR(Math.max(0, 100000 - h.debt))}`;
         document.getElementById('bank-transactions').innerHTML = game.ledger.map(i => `<div class="flex justify-between border-b border-blue-400/15 pb-1"><span>[${i.time}] ${i.label}</span><span class="font-bold ${i.colorClass}">${i.amountStr}</span></div>`).join('');
       }
-      openMyPropertiesModal(pid = 0) { this.renderAssetsForPlayer(pid); this.openModal('modal-assets'); }
+      openMyPropertiesModal(pid = null) {
+        const targetId = pid !== null ? pid : game.getMyPlayerId();
+        this.renderAssetsForPlayer(targetId);
+        this.openModal('modal-assets');
+      }
       renderAssetsForPlayer(pid) {
-        const t = game.players[pid] || game.players[0];
-        document.getElementById('assets-player-tabs').innerHTML = game.players.map(p => `<button onclick="app.renderAssetsForPlayer(${p.id})" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${p.id === t.id ? 'bg-amber-400 text-amber-950 border-white' : 'bg-[#08173d] text-blue-100 border-blue-400/40'}">${p.isAI ? '🤖' : p.avatar} ${p.id === 0 ? 'Mere Ghar' : p.name} (${game.getOwnedPropertiesForPlayer(p.id).length})</button>`).join('');
+        const myPid = game.getMyPlayerId();
+        const t = game.players[pid] || game.players[myPid] || game.players[0];
+        document.getElementById('assets-player-tabs').innerHTML = game.players.map(p => `<button onclick="app.renderAssetsForPlayer(${p.id})" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${p.id === t.id ? 'bg-amber-400 text-amber-950 border-white' : 'bg-[#08173d] text-blue-100 border-blue-400/40'}">${p.isAI ? '🤖' : p.avatar} ${p.id === myPid ? 'Mere Ghar' : p.name} (${game.getOwnedPropertiesForPlayer(p.id).length})</button>`).join('');
         const owned = game.getOwnedPropertiesForPlayer(t.id);
         let bldgs = 0, val = 0; owned.forEach(({ tile, st }) => { bldgs += st.buildingLevel; val += (st.mortgaged ? Math.floor(tile.price * 0.5) : tile.price) + st.buildingLevel * tile.buildCost; });
         document.getElementById('assets-sum-plots').textContent = owned.length;
         document.getElementById('assets-sum-bldgs').textContent = bldgs;
         document.getElementById('assets-sum-value').textContent = formatINR(val);
-        document.getElementById('assets-list').innerHTML = owned.length ? owned.map(({ tile, st }) => `<div class="bg-[#08173d] border border-blue-400/40 rounded-xl p-3 flex flex-col gap-2"><div class="flex justify-between"><span class="px-2 py-0.5 rounded text-[10px] font-bold text-white" style="background:${tile.color}">${tile.group}</span><span class="text-xs font-bold text-emerald-400">Rent: ${formatINR(game.calculateTileRent(tile.id))}</span></div><div class="font-bold text-sm text-white">${tile.name}</div>${t.id === 0 ? `<div class="grid grid-cols-2 gap-1.5"><button onclick="game.selectedTileIdx=${tile.id};game.upgradeSelectedProperty();app.renderAssetsForPlayer(0)" class="btn-glossy btn-gold py-1.5 text-[10px]">+Ghar Banao</button><button onclick="app.closeModal('modal-assets');game.inspectTile(${tile.id})" class="btn-glossy btn-blue py-1.5 text-[10px]">Manage / Girvi</button></div>` : ''}</div>`).join('') : '<div class="col-span-2 text-center py-6 text-blue-200 text-sm">Abhi koi plot nahi kharida hai.</div>';
+        document.getElementById('assets-list').innerHTML = owned.length ? owned.map(({ tile, st }) => `<div class="bg-[#08173d] border border-blue-400/40 rounded-xl p-3 flex flex-col gap-2"><div class="flex justify-between"><span class="px-2 py-0.5 rounded text-[10px] font-bold text-white" style="background:${tile.color}">${tile.group}</span><span class="text-xs font-bold text-emerald-400">Rent: ${formatINR(game.calculateTileRent(tile.id))}</span></div><div class="font-bold text-sm text-white">${tile.name}</div>${t.id === myPid ? `<div class="grid grid-cols-2 gap-1.5"><button onclick="game.selectedTileIdx=${tile.id};game.upgradeSelectedProperty();app.renderAssetsForPlayer(${myPid})" class="btn-glossy btn-gold py-1.5 text-[10px]">+Ghar Banao</button><button onclick="app.closeModal('modal-assets');game.inspectTile(${tile.id})" class="btn-glossy btn-blue py-1.5 text-[10px]">Manage / Girvi</button></div>` : ''}</div>`).join('') : '<div class="col-span-2 text-center py-6 text-blue-200 text-sm">Abhi koi plot nahi kharida hai.</div>';
       }
       openTradeModal() {
         const partners = game.players.filter(p => p.id !== game.currentPlayer.id && !p.bankrupt); if (!partners.length) return;
