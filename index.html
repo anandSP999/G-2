@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1a.0, user-scalable=no" />
   <title>Business Empire — BUY • BUILD • GROW • WIN</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -1464,6 +1464,10 @@
         this.phase = gs.phase ?? this.phase;
         this.freeParkingPot = gs.freeParkingPot ?? this.freeParkingPot;
         this.players = gs.players;
+        board3D.playersCache = this.players;
+        if (board3D.is3D && board3D.tokenMeshes.length !== this.players.length) {
+          board3D.spawnPlayerTokens(this.players);
+        }
         if (gs.tileStates) {
           this.tileStates = gs.tileStates;
           Object.entries(this.tileStates).forEach(([idx, st]) => {
@@ -1473,11 +1477,15 @@
         }
         this.players.forEach(p => {
           if (p.bankrupt) board3D.hidePlayerTokenVisual(p.id);
-          else board3D.movePlayerTokenVisual(p.id, p.pos, false, false);
+          else {
+            if (board3D.is3D && board3D.tokenMeshes[p.id]) board3D.tokenMeshes[p.id].visible = true;
+            board3D.movePlayerTokenVisual(p.id, p.pos, false, false);
+          }
           if (typeof oldCash[p.id] === 'number' && oldCash[p.id] !== p.cash) {
             this.spawnCashDeltaBadge(p.id, p.cash - oldCash[p.id]);
           }
         });
+        board3D.renderFallbackTokens();
         this.updateHUD();
         if (this.mode === 'ONLINE' && this.isMyOnlineTurn() && this.phase === 'ROLL') {
           app.toast(`🎲 Tumhari Baari Hai (${this.currentPlayer.name})! Dice Ghumaao!`, 'gold');
