@@ -1491,9 +1491,460 @@
         if (next <= this.currentPlayerIdx) this.round++;
         if (this.round > this.maxRounds) { this.finishMatchEarly(); return; }
         this.currentPlayerIdx = next; this.phase = 'ROLL';
+        this.logEvent(`⏭️ Ab ${this.currentPlayer.name} ki baari hai!`);
         this.updateHUD();
         this.pushOnlineState();
         this.scheduleAiIfNeeded();
+      }
+
+      handleRollClick() {
+        if (!this.active || this.phase !== 'ROLL') return;
+        if (!this.isMyOnlineTurn()) {
+          app.toast(`⏳ Intezar karo! Abhi ${this.currentPlayer.name} ki baari hai.`, 'red');
+          return;
+        }
+        this.rollDiceForCurrentPlayer();
+      }
+
+      rollDiceForCurrentPlayer() {
+        const p = this.currentPlayer;
+        if (!p || p.bankrupt) { this.endTurn(); return; }
+        this.phase = 'MOVING';
+        const d1 = Math.floor(Math.random() * 6) + 1;
+        const d2 = Math.floor(Math.random() * 6) + 1;
+        const total = d1 + d2;
+        sfx.dice();
+        document.getElementById('dice-total-text').textContent = total;
+        this.updateHUD();
+        this.pushOnlineState();
+
+        board3D.rollDice3D(d1, d2, () => {
+          document.getElementById('die1-badge').textContent = d1;
+          document.getElementById('die2-badge').textContent = d2;
+          document.getElementById('dice-total-text').textContent = total;
+          this.logEvent(`🎲 ${p.name} ne ${d1} + ${d2} = ${total} pheka!`);
+          this.movePlayerSteps(p, total);
+        });
+      }
+
+      movePlayerSteps(p, steps) {
+        let moved = 0;
+        const stepInterval = setInterval(() => {
+          if (!this.active) { clearInterval(stepInterval); return; }
+          moved++;
+          const prevPos = p.pos;
+          p.pos = (p.pos + 1) % 40;
+          if (p.pos === 0 && prevPos !== 0) {
+            p.cash += 20000;
+            sfx.playCashIn();
+            this.spawnCashDeltaBadge(p.id, 20000);
+            this.logEvent(`🏁 ${p.name} ne GO paar kiya! +₹20,000 tankhwa mili.`);
+            this.addLedger(`${p.name} GO Tankhwa`, '+₹20,000', 'text-emerald-400');
+          }
+          sfx.step();
+          board3D.movePlayerTokenVisual(p.id, p.pos, true, true);
+          this.updateHUD();
+          this.pushOnlineState();
+
+          if (moved >= steps) {
+            clearInterval(stepInterval);
+            board3D.movePlayerTokenVisual(p.id, p.pos, false, true);
+            setTimeout(() => this.onPlayerLanded(p, p.pos), 220);
+          }
+        }, 210);
+      }
+
+      onPlayerLanded(p, tileIdx) {
+        const tile = BOARD_TILES[tileIdx];
+        if (!tile) { this.phase = 'ACTION'; this.updateHUD(); this.pushOnlineState(); return; }
+        board3D.focusOnTileCloseUp(tileIdx);
+
+        if (tile.type === 'property') {
+          const st = this.tileStates[tileIdx];
+          if (st.ownerId === null) {
+            this.showSpotlightCard(tileIdx, () => {
+              this.phase = 'ACTION';
+              this.updateHUD();
+              this.pushOnlineState();
+            });
+            if (p.isAI) {
+              setTimeout(() => {
+                if (p.cash >= tile.price) this.buyCurrentProperty();
+                else this.dismissSpotlightCard();
+                setTimeout(() => this.endTurn(), 650);
+              }, 850);
+            }
+            return;
+          } else if (st.ownerId !== p.id && !st.mortgaged) {
+            const rent = this.calculateTileRent(tileIdx);
+            const owner = this.players[st.ownerId];
+            p.cash -= rent;
+            if (owner) owner.cash += rent;
+            sfx.playCashOut();
+            this.spawnCashDeltaBadge(p.id, -rent);
+            if (owner) this.spawnCashDeltaBadge(owner.id, rent);
+            this.logEvent(`💸 ${p.name} ne ${owner?.name || 'Owner'} ko ${formatINR(rent)} rent diya (${tile.name}).`);
+            this.addLedger(`${p.name} Rent (${tile.name})`, `-${formatINR(rent)}`, 'text-red-400');
+          }
+        } else if (tile.type === 'tax') {
+          p.cash -= tile.amount;
+          this.freeParkingPot += tile.amount;
+          sfx.playCashOut();
+          this.spawnCashDeltaBadge(p.id, -tile.amount);
+          this.logEvent(`💸 ${p.name} ne ${formatINR(tile.amount)} tax bhara.`);
+          this.addLedger(`${p.name} Tax`, `-${formatINR(tile.amount)}`, 'text-red-400');
+        } else if (tile.type === 'bonus') {
+          p.cash += tile.amount;
+          sfx.playCashIn();
+          this.spawnCashDeltaBadge(p.id, tile.amount);
+          this.logEvent(`💰 ${p.name} ko ${formatINR(tile.amount)} bonus mila!`);
+          this.addLedger(`${p.name} Bonus`, `+${formatINR(tile.amount)}`, 'text-emerald-400');
+        } else if (tile.type === 'parking') {
+          if (this.freeParkingPot > 0) {
+            const pot = this.freeParkingPot;
+            p.cash += pot;
+            this.freeParkingPot = 0;
+            sfx.playCashIn();
+            this.spawnCashDeltaBadge(p.id, pot);
+            this.logEvent(`🅿️ ${p.name} ne Free Parking jackpot ${formatINR(pot)} jeeta!`);
+          }
+        } else if (tile.type === 'gotojail') {
+          p.pos = 10; p.inJail = true; p.jailTurns = 1;
+          board3D.movePlayerTokenVisual(p.id, 10, false, true);
+          this.logEvent(`🚨 ${p.name} seedha Central Jail gaya!`);
+        } else if (tile.type === 'chance' || tile.type === 'community') {
+          const deck = tile.type === 'chance' ? CHANCE_CARDS : COMMUNITY_CARDS;
+          const card = deck[Math.floor(Math.random() * deck.length)];
+          if (card.cash) {
+            p.cash += card.cash;
+            if (card.cash > 0) sfx.playCashIn(); else sfx.playCashOut();
+            this.spawnCashDeltaBadge(p.id, card.cash);
+          }
+          if (typeof card.moveTo === 'number') {
+            p.pos = card.moveTo;
+            board3D.movePlayerTokenVisual(p.id, p.pos, false, true);
+          }
+          this.logEvent(`🎴 ${p.name}: ${card.title} (${card.desc})`);
+          if (!p.isAI) {
+            document.getElementById('card-deck-badge').textContent = card.deck;
+            document.getElementById('card-icon').textContent = card.icon;
+            document.getElementById('card-title').textContent = card.title;
+            document.getElementById('card-desc').textContent = card.desc;
+            app.openModal('modal-card');
+          }
+        }
+
+        this.phase = 'ACTION';
+        this.updateHUD();
+        this.pushOnlineState();
+        if (p.isAI) {
+          this.aiTimer = setTimeout(() => this.endTurn(), 900);
+        }
+      }
+
+      showSpotlightCard(tileIdx, cb) {
+        const tile = BOARD_TILES[tileIdx];
+        if (!tile) return;
+        this.spotlightTileIdx = tileIdx;
+        this.spotlightCallback = cb || null;
+        document.getElementById('spot-group').textContent = tile.group || 'PLOT';
+        document.getElementById('spot-name').textContent = tile.name;
+        document.getElementById('spot-header').style.background = tile.color || '#1d4ed8';
+        document.getElementById('spot-price-line').textContent = `Ye Ghar ${formatINR(tile.price)} Ka Hai!`;
+        document.getElementById('spot-rent-line').textContent = `Base Rent: ${formatINR(tile.rent[0])} • Hotel: ${formatINR(tile.rent[4])}`;
+        document.getElementById('spotlight-property-card').classList.remove('hidden');
+      }
+
+      hideSpotlightCardOnly() {
+        const card = document.getElementById('spotlight-property-card');
+        if (card) card.classList.add('hidden');
+        this.spotlightTileIdx = null;
+      }
+
+      dismissSpotlightCard() {
+        this.hideSpotlightCardOnly();
+        board3D.setCameraFocus('overview');
+        if (typeof this.spotlightCallback === 'function') {
+          const fn = this.spotlightCallback;
+          this.spotlightCallback = null;
+          fn();
+        }
+      }
+
+      buyFromSpotlight() {
+        this.selectedTileIdx = this.spotlightTileIdx;
+        this.buyCurrentProperty();
+        this.dismissSpotlightCard();
+      }
+
+      buyCurrentProperty() {
+        const idx = this.selectedTileIdx ?? this.spotlightTileIdx ?? this.currentPlayer?.pos;
+        const tile = BOARD_TILES[idx];
+        const st = this.tileStates[idx];
+        const p = this.currentPlayer;
+        if (!tile || !st || tile.type !== 'property' || st.ownerId !== null || !p) return;
+        if (p.cash < tile.price) {
+          app.toast('Is ghar ke liye kaafi paisa nahi hai!', 'red');
+          return;
+        }
+        p.cash -= tile.price;
+        st.ownerId = p.id;
+        sfx.buy();
+        this.spawnCashDeltaBadge(p.id, -tile.price);
+        board3D.updateTileVisuals(idx, p.hexColor, 0, false);
+        this.logEvent(`🏠 ${p.name} ne ${tile.name} ${formatINR(tile.price)} mein kharida!`);
+        this.addLedger(`${p.name} Kharid (${tile.name})`, `-${formatINR(tile.price)}`, 'text-red-400');
+        app.closeModal('modal-property');
+        this.updateHUD();
+        this.pushOnlineState();
+      }
+
+      calculateTileRent(tileIdx) {
+        const tile = BOARD_TILES[tileIdx];
+        const st = this.tileStates[tileIdx];
+        if (!tile || !st || st.mortgaged) return 0;
+        return tile.rent[st.buildingLevel] || tile.rent[0];
+      }
+
+      getOwnedPropertiesForPlayer(pid) {
+        return BOARD_TILES
+          .map((tile, idx) => ({ tile, st: this.tileStates[idx] }))
+          .filter(x => x.tile.type === 'property' && x.st && x.st.ownerId === pid);
+      }
+
+      calcPlayerNetWorth(p) {
+        if (!p) return 0;
+        let val = p.cash - p.debt;
+        this.getOwnedPropertiesForPlayer(p.id).forEach(({ tile, st }) => {
+          val += (st.mortgaged ? Math.floor(tile.price * 0.5) : tile.price) + st.buildingLevel * tile.buildCost;
+        });
+        return val;
+      }
+
+      inspectTile(tileIdx) {
+        const tile = BOARD_TILES[tileIdx];
+        if (!tile || tile.type !== 'property') return;
+        const st = this.tileStates[tileIdx];
+        this.selectedTileIdx = tileIdx;
+        document.getElementById('prop-modal-header').style.background = tile.color;
+        document.getElementById('prop-modal-group').textContent = tile.group;
+        document.getElementById('prop-modal-name').textContent = tile.name;
+        document.getElementById('prop-price').textContent = formatINR(tile.price);
+        tile.rent.forEach((r, i) => {
+          const el = document.getElementById(`prop-rent-${i}`);
+          if (el) el.textContent = formatINR(r);
+        });
+        document.getElementById('prop-build-cost').textContent = formatINR(tile.buildCost);
+        document.getElementById('prop-mortgage-val').textContent = formatINR(Math.floor(tile.price * 0.5));
+        const owner = st.ownerId !== null ? this.players[st.ownerId] : null;
+        document.getElementById('prop-modal-owner-badge').textContent = owner ? `Owner: ${owner.name}` : 'Khaali Plot';
+        document.getElementById('prop-modal-level-badge').textContent = st.mortgaged ? 'Girvi Hai' : (st.buildingLevel === 4 ? 'Luxury Hotel' : `${st.buildingLevel} Ghar`);
+        const isMyOwned = owner && owner.id === this.currentPlayer?.id && this.isMyOnlineTurn();
+        document.getElementById('btn-prop-buy').disabled = !(!owner && this.isMyOnlineTurn() && this.currentPlayer.pos === tileIdx && this.currentPlayer.cash >= tile.price);
+        document.getElementById('btn-prop-build').disabled = !(isMyOwned && !st.mortgaged && st.buildingLevel < 4 && this.currentPlayer.cash >= tile.buildCost);
+        document.getElementById('btn-prop-sell-bldg').disabled = !(isMyOwned && st.buildingLevel > 0);
+        document.getElementById('btn-prop-mortgage').disabled = !isMyOwned;
+        app.openModal('modal-property');
+      }
+
+      upgradeSelectedProperty() {
+        const idx = this.selectedTileIdx;
+        const tile = BOARD_TILES[idx];
+        const st = this.tileStates[idx];
+        const p = this.currentPlayer;
+        if (!tile || !st || !p || st.ownerId !== p.id || st.buildingLevel >= 4 || p.cash < tile.buildCost) return;
+        p.cash -= tile.buildCost;
+        st.buildingLevel++;
+        sfx.build();
+        this.spawnCashDeltaBadge(p.id, -tile.buildCost);
+        board3D.updateTileVisuals(idx, p.hexColor, st.buildingLevel, st.mortgaged);
+        this.logEvent(`🏗️ ${p.name} ne ${tile.name} par upgrade kiya! Level: ${st.buildingLevel}`);
+        this.updateHUD();
+        this.pushOnlineState();
+        this.inspectTile(idx);
+      }
+
+      downgradeSelectedProperty() {
+        const idx = this.selectedTileIdx;
+        const tile = BOARD_TILES[idx];
+        const st = this.tileStates[idx];
+        const p = this.currentPlayer;
+        if (!tile || !st || !p || st.ownerId !== p.id || st.buildingLevel <= 0) return;
+        const refund = Math.floor(tile.buildCost * 0.5);
+        st.buildingLevel--;
+        p.cash += refund;
+        sfx.playCashIn();
+        this.spawnCashDeltaBadge(p.id, refund);
+        board3D.updateTileVisuals(idx, p.hexColor, st.buildingLevel, st.mortgaged);
+        this.updateHUD();
+        this.pushOnlineState();
+        this.inspectTile(idx);
+      }
+
+      toggleMortgageSelected() {
+        const idx = this.selectedTileIdx;
+        const tile = BOARD_TILES[idx];
+        const st = this.tileStates[idx];
+        const p = this.currentPlayer;
+        if (!tile || !st || !p || st.ownerId !== p.id) return;
+        const mVal = Math.floor(tile.price * 0.5);
+        if (!st.mortgaged) {
+          st.mortgaged = true; p.cash += mVal; sfx.playCashIn(); this.spawnCashDeltaBadge(p.id, mVal);
+        } else if (p.cash >= mVal) {
+          st.mortgaged = false; p.cash -= mVal; sfx.playCashOut(); this.spawnCashDeltaBadge(p.id, -mVal);
+        }
+        board3D.updateTileVisuals(idx, p.hexColor, st.buildingLevel, st.mortgaged);
+        this.updateHUD();
+        this.pushOnlineState();
+        this.inspectTile(idx);
+      }
+
+      takeBankLoan(amt) {
+        const p = this.players[0] || this.currentPlayer;
+        if (!p || p.debt + amt > 100000) { app.toast('Loan limit ₹1,00,000 hai!', 'red'); return; }
+        p.cash += amt; p.debt += Math.round(amt * 1.1);
+        sfx.playCashIn(); this.spawnCashDeltaBadge(p.id, amt);
+        this.addLedger('Bank Loan Liya', `+${formatINR(amt)}`, 'text-emerald-400');
+        app.refreshBankModal(); this.updateHUD(); this.pushOnlineState();
+      }
+
+      repayBankLoan(amt) {
+        const p = this.players[0] || this.currentPlayer;
+        if (!p || p.debt <= 0 || p.cash < amt) return;
+        const pay = Math.min(amt, p.debt);
+        p.cash -= pay; p.debt -= pay;
+        sfx.playCashOut(); this.spawnCashDeltaBadge(p.id, -pay);
+        this.addLedger('Bank Loan Chukaya', `-${formatINR(pay)}`, 'text-red-400');
+        app.refreshBankModal(); this.updateHUD(); this.pushOnlineState();
+      }
+
+      repayAllBankLoan() {
+        const p = this.players[0] || this.currentPlayer;
+        if (!p || p.debt <= 0) return;
+        this.repayBankLoan(p.debt);
+      }
+
+      testCashDelta(amt) {
+        const p = this.players[0] || this.currentPlayer;
+        if (!p) return;
+        p.cash += amt;
+        if (amt >= 0) sfx.playCashIn(); else sfx.playCashOut();
+        this.spawnCashDeltaBadge(p.id, amt);
+        this.addLedger('Test Entry', (amt >= 0 ? '+' : '') + formatINR(amt), amt >= 0 ? 'text-emerald-400' : 'text-red-400');
+        app.refreshBankModal(); this.updateHUD(); this.pushOnlineState();
+      }
+
+      testClaimCurrentPlot() {
+        const p = this.players[0] || this.currentPlayer;
+        if (!p) return;
+        const tile = BOARD_TILES[p.pos];
+        if (tile && tile.type === 'property' && this.tileStates[p.pos].ownerId === null) {
+          this.tileStates[p.pos].ownerId = p.id;
+          board3D.updateTileVisuals(p.pos, p.hexColor, 0, false);
+          this.updateHUD(); this.pushOnlineState();
+          app.toast(`${tile.name} FREE mein mil gaya!`, 'green');
+        } else {
+          app.toast('Kisi khaali plot par khade hokar test karo!', 'gold');
+        }
+      }
+
+      proposeTrade() {
+        app.toast('Sauda bhej diya gaya!', 'gold');
+        app.closeModal('modal-trade');
+      }
+
+      payJailFine() {
+        const p = this.currentPlayer;
+        if (!p || !p.inJail || p.cash < 5000) return;
+        p.cash -= 5000; p.inJail = false; p.jailTurns = 0;
+        sfx.playCashOut(); this.spawnCashDeltaBadge(p.id, -5000);
+        this.updateHUD(); this.pushOnlineState();
+      }
+
+      spawnCashDeltaBadge(playerId, delta) {
+        const card = document.getElementById(`hud-player-card-${playerId}`);
+        if (!card || !delta) return;
+        const b = document.createElement('div');
+        const plus = delta > 0;
+        b.className = `pointer-events-none absolute left-1/2 top-0 z-50 px-2.5 py-0.5 rounded-full text-xs font-extrabold shadow-xl whitespace-nowrap ${plus ? 'bg-emerald-500 text-white cash-delta-plus' : 'bg-red-600 text-white cash-delta-minus'}`;
+        b.textContent = (plus ? '+' : '') + formatINR(delta);
+        card.appendChild(b);
+        setTimeout(() => b.remove(), 1700);
+      }
+
+      addLedger(label, amountStr, colorClass) {
+        const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        this.ledger.unshift({ time, label, amountStr, colorClass });
+        if (this.ledger.length > 40) this.ledger.pop();
+      }
+
+      logEvent(msg) {
+        const log = document.getElementById('game-log');
+        if (!log) return;
+        const d = document.createElement('div');
+        d.textContent = msg;
+        log.prepend(d);
+      }
+
+      scheduleAiIfNeeded() {
+        if (this.aiTimer) clearTimeout(this.aiTimer);
+        if (!this.active || this.mode === 'ONLINE') return;
+        const p = this.currentPlayer;
+        if (p && p.isAI && !p.bankrupt && this.phase === 'ROLL') {
+          this.aiTimer = setTimeout(() => this.rollDiceForCurrentPlayer(), 950);
+        }
+      }
+
+      updateHUD() {
+        const cont = document.getElementById('hud-players');
+        if (cont) {
+          cont.innerHTML = this.players.map(p => {
+            const isTurn = p.id === this.currentPlayerIdx;
+            const ownedCount = this.getOwnedPropertiesForPlayer(p.id).length;
+            return `<div id="hud-player-card-${p.id}" class="relative royal-panel px-3 py-1.5 flex items-center gap-2 transition ${isTurn ? 'turn-glow border-amber-300 scale-105' : 'opacity-90'}">
+              <div class="w-8 h-8 rounded-xl flex items-center justify-center text-lg border border-white" style="background:${p.cssColor}">${p.isAI ? '🤖' : p.avatar}</div>
+              <div>
+                <div class="text-[11px] font-bold text-white leading-tight flex items-center gap-1">${p.name} ${isTurn ? '<span class="text-amber-300">★</span>' : ''}</div>
+                <div class="text-xs font-extrabold text-emerald-300">${formatINR(p.cash)} <span class="text-[10px] text-blue-200">• ${ownedCount} 🏠</span></div>
+              </div>
+            </div>`;
+          }).join('');
+        }
+        const rEl = document.getElementById('hud-round');
+        if (rEl) rEl.textContent = `${this.round} / ${this.maxRounds}`;
+        const ownedEl = document.getElementById('hud-owned-count');
+        if (ownedEl) ownedEl.textContent = this.getOwnedPropertiesForPlayer(0).length;
+
+        const cp = this.currentPlayer;
+        const myTurn = this.isMyOnlineTurn();
+        const turnAv = document.getElementById('hud-turn-avatar');
+        const turnTx = document.getElementById('hud-turn-text');
+        if (turnAv && cp) turnAv.textContent = cp.isAI ? '🤖' : cp.avatar;
+        if (turnTx && cp) {
+          if (this.mode === 'ONLINE' && !myTurn) {
+            turnTx.textContent = `⏳ Intezar Karo! ${cp.name} Ki Baari Hai`;
+          } else {
+            turnTx.textContent = this.phase === 'ROLL'
+              ? `${cp.name} Ki Baari — Dice Ghumaao!`
+              : (this.phase === 'MOVING' ? `${cp.name} Chal Raha Hai...` : `${cp.name} — Agli Baari Dabao!`);
+          }
+        }
+        const rollBtn = document.getElementById('btn-roll-dice');
+        const endBtn = document.getElementById('btn-end-turn');
+        const jailBtn = document.getElementById('btn-pay-jail');
+        if (rollBtn) rollBtn.classList.toggle('hidden', !myTurn || cp?.isAI || this.phase !== 'ROLL');
+        if (endBtn) endBtn.classList.toggle('hidden', !myTurn || cp?.isAI || this.phase !== 'ACTION');
+        if (jailBtn) jailBtn.classList.toggle('hidden', !myTurn || !cp?.inJail || this.phase !== 'ROLL');
+      }
+
+      finishMatchEarly() {
+        this.active = false;
+        const ranked = [...this.players].sort((a, b) => this.calcPlayerNetWorth(b) - this.calcPlayerNetWorth(a));
+        document.getElementById('res-headline').textContent = `${ranked[0].name} JEET GAYA!`;
+        document.getElementById('res-rankings').innerHTML = ranked.map((p, i) => `<div class="flex justify-between p-2.5 rounded-xl bg-[#08173d] border border-blue-400/30"><span>#${i+1} ${p.name}</span><span class="font-bold text-emerald-400">${formatINR(this.calcPlayerNetWorth(p))}</span></div>`).join('');
+        app.recordMatchResult(ranked[0].id === 0, this.calcPlayerNetWorth(this.players[0]));
+        sfx.win();
+        app.openModal('modal-results');
       }
     }
 
