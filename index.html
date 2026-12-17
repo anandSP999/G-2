@@ -269,6 +269,40 @@
       </div>
     </div>
 
+    <div class="w-full max-w-4xl mx-auto my-auto flex flex-col items-center justify-center gap-4 py-4">
+      <div class="text-center animate-float">
+        <h1 class="font-display text-4xl sm:text-6xl font-extrabold gold-title leading-none">BUSINESS EMPIRE</h1>
+        <div class="mt-2 inline-block px-5 py-1 rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 border-2 border-yellow-100 shadow-lg">
+          <span class="font-display text-xs sm:text-sm font-bold text-amber-950 tracking-wider">BUY • BUILD • GROW • WIN</span>
+        </div>
+      </div>
+
+      <button onclick="app.showScreen('screen-modes')" class="btn-glossy btn-gold w-full max-w-xs py-4 text-2xl sm:text-3xl shadow-2xl flex items-center justify-center gap-3">
+        <span>▶️</span><span>PLAY</span>
+      </button>
+
+      <div class="w-full max-w-md grid grid-cols-2 gap-3">
+        <button onclick="app.showScreen('screen-modes')" class="btn-glossy btn-green py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>🌐</span><span>Online Room</span>
+        </button>
+        <button onclick="app.startAiMatchFromForm()" class="btn-glossy btn-purple py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>🤖</span><span>Vs Computer</span>
+        </button>
+        <button onclick="app.openModal('modal-shop')" class="btn-glossy btn-blue py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>🛍️</span><span>Shop</span>
+        </button>
+        <button onclick="app.openModal('modal-daily')" class="btn-glossy btn-gold py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>🎁</span><span>Daily Rewards</span>
+        </button>
+        <button onclick="app.openModal('modal-leaderboard')" class="btn-glossy btn-blue py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>🏆</span><span>Leaderboard</span>
+        </button>
+        <button onclick="app.openModal('modal-profile')" class="btn-glossy btn-purple py-3 text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>👤</span><span>Profile</span>
+        </button>
+      </div>
+    </div>
+
     <div class="w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-blue-200/90">
       <div class="flex items-center gap-3">
         <button onclick="app.openModal('modal-rules')" class="px-3 py-1.5 rounded-xl bg-blue-900/80 border border-blue-400/40 font-bold text-amber-300">📜 Game Ke Niyam</button>
