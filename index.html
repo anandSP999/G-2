@@ -776,15 +776,15 @@
       if (!window.firebaseDb) return { ok: false, msg: "Firebase ready nahi hai!" };
       const user = await ensureAuthForOnline();
       const playerObj = { uid: user?.uid || ('host_' + Date.now()), name: hostName, avatar: hostAvatar, isHost: true, ready: true };
-      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms_" + roomCode);
+      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", String(roomCode).trim());
       try {
         await setDoc(roomRef, {
-          roomCode,
+          roomCode: String(roomCode).trim(),
           status: 'waiting',
           createdAt: Date.now(),
           players: [playerObj]
         });
-        window.onlineSync.roomCode = roomCode;
+        window.onlineSync.roomCode = String(roomCode).trim();
         if (window.onlineSync.unsub) window.onlineSync.unsub();
         window.onlineSync.unsub = onSnapshot(roomRef, (snap) => {
           if (snap.exists() && window.app) window.app.handleCloudRoomUpdate(snap.data());
@@ -798,11 +798,12 @@
 
     window.joinCloudRoom = async (roomCode, playerName, playerAvatar) => {
       if (!window.firebaseDb) return { ok: false, msg: "Firebase ready nahi hai!" };
+      const cleanCode = String(roomCode).trim();
       const user = await ensureAuthForOnline();
-      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms_" + roomCode);
+      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", cleanCode);
       try {
         const snap = await getDoc(roomRef);
-        if (!snap.exists()) return { ok: false, msg: `Room ${roomCode} nahi mila! Sahi code daalo.` };
+        if (!snap.exists()) return { ok: false, msg: `Room ${cleanCode} nahi mila! Sahi code daalo.` };
         const data = snap.data();
         const uid = user?.uid || ('guest_' + Date.now());
         const existing = Array.isArray(data.players) ? data.players : [];
@@ -811,7 +812,7 @@
           const newPlayer = { uid, name: playerName, avatar: playerAvatar, isHost: false, ready: false };
           await updateDoc(roomRef, { players: arrayUnion(newPlayer) });
         }
-        window.onlineSync.roomCode = roomCode;
+        window.onlineSync.roomCode = cleanCode;
         if (window.onlineSync.unsub) window.onlineSync.unsub();
         window.onlineSync.unsub = onSnapshot(roomRef, (s) => {
           if (s.exists() && window.app) window.app.handleCloudRoomUpdate(s.data());
@@ -825,7 +826,7 @@
 
     window.updateCloudRoom = async (payload) => {
       if (!window.firebaseDb || !window.onlineSync.roomCode) return;
-      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms_" + window.onlineSync.roomCode);
+      const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", String(window.onlineSync.roomCode).trim());
       await updateDoc(roomRef, payload).catch((e) => console.error("updateCloudRoom error:", e));
     };
 
