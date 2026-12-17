@@ -716,6 +716,86 @@
     </div>
   </div>
 
+  <!-- DAILY REWARDS & COIN ADD MODAL -->
+  <div id="modal-daily" class="modal-backdrop hidden">
+    <div class="royal-panel w-full max-w-lg overflow-hidden">
+      <div class="royal-header-bar p-4 flex items-center justify-between">
+        <h3 class="font-display text-xl font-bold text-white">🎁 DAILY REWARDS & FREE COINS</h3>
+        <button onclick="app.closeModal('modal-daily')" class="w-8 h-8 rounded-lg bg-red-600 text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div id="daily-grid" class="grid grid-cols-4 sm:grid-cols-7 gap-2"></div>
+        <div class="bg-[#08173d] border border-amber-400/40 rounded-xl p-3 space-y-2">
+          <div class="text-xs font-bold text-amber-300 uppercase">Rozana Free Coin Missions</div>
+          <div class="flex items-center justify-between text-xs">
+            <span>🎁 Login Bonus (+₹10,000)</span>
+            <button onclick="app.claimMissionReward(10000, this)" class="btn-glossy btn-green px-3 py-1.5 text-[11px]">Lo</button>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span>🎲 Free Coin Boost (+₹25,000)</span>
+            <button onclick="app.claimMissionReward(25000, this)" class="btn-glossy btn-gold px-3 py-1.5 text-[11px]">Lo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="modal-settings" class="modal-backdrop hidden">
+    <div class="royal-panel w-full max-w-sm overflow-hidden">
+      <div class="royal-header-bar p-4 flex items-center justify-between">
+        <h3 class="font-display text-xl font-bold text-white">⚙️ SETTINGS</h3>
+        <button onclick="app.closeModal('modal-settings')" class="w-8 h-8 rounded-lg bg-red-600 text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-sm font-bold text-white">
+        <label class="flex items-center justify-between bg-[#08173d] p-3 rounded-xl border border-blue-400/30 cursor-pointer">
+          <span>🎵 Background Music</span>
+          <input id="set-music" type="checkbox" checked onchange="app.updateSettings()" class="w-5 h-5 accent-emerald-400" />
+        </label>
+        <label class="flex items-center justify-between bg-[#08173d] p-3 rounded-xl border border-blue-400/30 cursor-pointer">
+          <span>🔊 Sound Effects (SFX)</span>
+          <input id="set-sfx" type="checkbox" checked onchange="app.updateSettings()" class="w-5 h-5 accent-emerald-400" />
+        </label>
+        <label class="flex items-center justify-between bg-[#08173d] p-3 rounded-xl border border-blue-400/30 cursor-pointer">
+          <span>🎥 Auto Camera Follow</span>
+          <input id="set-cam" type="checkbox" checked onchange="app.updateSettings()" class="w-5 h-5 accent-emerald-400" />
+        </label>
+        <button onclick="app.closeModal('modal-settings')" class="btn-glossy btn-gold w-full py-2.5 text-sm">Save & Band Karo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD MODAL -->
+  <div id="modal-leaderboard" class="modal-backdrop hidden">
+    <div class="royal-panel w-full max-w-md overflow-hidden">
+      <div class="royal-header-bar p-4 flex items-center justify-between">
+        <h3 class="font-display text-xl font-bold text-white">🏆 LEADERBOARD</h3>
+        <button onclick="app.closeModal('modal-leaderboard')" class="w-8 h-8 rounded-lg bg-red-600 text-white font-bold">✕</button>
+      </div>
+      <div id="leaderboard-list" class="p-4 space-y-2 max-h-80 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- PAUSE MODAL -->
+  <div id="modal-pause" class="modal-backdrop hidden">
+    <div class="royal-panel w-full max-w-xs p-5 text-center space-y-3">
+      <h3 class="font-display text-2xl font-extrabold gold-title">GAME PAUSE</h3>
+      <button onclick="app.closeModal('modal-pause')" class="btn-glossy btn-green w-full py-3 text-sm">▶️ Wapas Khelo</button>
+      <button onclick="app.openModal('modal-settings')" class="btn-glossy btn-blue w-full py-2.5 text-sm">⚙️ Settings</button>
+      <button onclick="app.closeModal('modal-pause'); app.exitToMenu()" class="btn-glossy btn-red w-full py-2.5 text-sm">🏠 Main Menu</button>
+    </div>
+  </div>
+
+  <!-- RESULTS MODAL -->
+  <div id="modal-results" class="modal-backdrop hidden">
+    <div class="royal-panel w-full max-w-md p-6 text-center space-y-4">
+      <div class="text-5xl">🏆</div>
+      <h3 id="res-headline" class="font-display text-3xl font-extrabold gold-title">TUM JEET GAYE!</h3>
+      <div id="res-rankings" class="space-y-2 text-sm"></div>
+      <button onclick="app.closeModal('modal-results'); app.exitToMenu()" class="btn-glossy btn-gold w-full py-3 text-base">Main Menu Par Jaao</button>
+    </div>
+  </div>
+
   <!-- FIREBASE ONLINE MULTIPLAYER SYNC MODULE -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -803,24 +883,24 @@
       const roomRef = doc(window.firebaseDb, "artifacts", "business-empire-19273", "public", "data", "rooms", cleanCode);
       try {
         const snap = await getDoc(roomRef);
-        if (!snap.exists()) return { ok: false, msg: `Room ${cleanCode} nahi mila! Sahi code daalo.` };
+        if (!snap.exists()) return { ok: false, msg: `Room ${cleanCode} nahi mila! Sahi 6-digit code daalo.` };
         const data = snap.data();
-        const uid = user?.uid || ('guest_' + Date.now());
-        const existing = Array.isArray(data.players) ? data.players : [];
+        const uid = user?.uid || ('guest_' + Math.random().toString(36).slice(2, 9));
+        const existing = Array.isArray(data.players) ? [...data.players] : [];
         const alreadyIn = existing.some(p => p.uid === uid || p.name === playerName);
         if (!alreadyIn) {
-          const newPlayer = { uid, name: playerName, avatar: playerAvatar, isHost: false, ready: false };
-          await updateDoc(roomRef, { players: arrayUnion(newPlayer) });
+          existing.push({ uid, name: playerName, avatar: playerAvatar, isHost: false, ready: false });
+          await updateDoc(roomRef, { players: existing });
         }
         window.onlineSync.roomCode = cleanCode;
         if (window.onlineSync.unsub) window.onlineSync.unsub();
         window.onlineSync.unsub = onSnapshot(roomRef, (s) => {
           if (s.exists() && window.app) window.app.handleCloudRoomUpdate(s.data());
         }, (err) => console.error("Room listen error:", err));
-        return { ok: true };
+        return { ok: true, players: existing };
       } catch (err) {
         console.error("joinCloudRoom error:", err);
-        return { ok: false, msg: err?.message || "Room join nahi hua." };
+        return { ok: false, msg: err?.message || "Room join nahi hua. Firestore rules check karo." };
       }
     };
 
@@ -1842,6 +1922,10 @@
         if (window.onlineSync && window.onlineSync.ready) {
           const res = await window.joinCloudRoom(code, this.profile.username, this.profile.avatar);
           if (!res.ok) { this.toast(res.msg, 'red'); return; }
+          if (Array.isArray(res.players)) {
+            this.lobbyPlayers = res.players;
+            this.renderLobbyPlayers();
+          }
         }
         this.showScreen('screen-lobby');
         this.toast(`Room ${code} join kar liya!`, 'green');
@@ -1855,7 +1939,15 @@
       renderLobbyPlayers() {
         document.getElementById('lobby-players-list').innerHTML = this.lobbyPlayers.map(p => `<div class="flex items-center justify-between bg-[#08173d] border border-blue-400/35 rounded-xl px-3.5 py-2.5"><div class="flex items-center gap-3"><span class="w-9 h-9 rounded-xl bg-blue-700 flex items-center justify-center text-xl">${p.avatar}</span><span class="font-bold text-sm text-white">${p.name}</span></div><span class="px-3 py-1 rounded-full text-xs font-extrabold ${p.ready ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-amber-950'}">${p.isHost ? 'Host' : (p.ready ? 'Ready' : 'Wait')}</span></div>`).join('');
       }
-      toggleMyReady() { this.toast('Tum Ready ho gaye!', 'green'); }
+      async toggleMyReady() {
+        const me = this.lobbyPlayers.find(p => p.name === this.profile.username);
+        if (me) me.ready = !me.ready;
+        this.renderLobbyPlayers();
+        if (window.onlineSync?.ready && window.onlineSync?.roomCode) {
+          await window.updateCloudRoom({ players: this.lobbyPlayers });
+        }
+        this.toast(me?.ready ? 'Tum Ready ho gaye!' : 'Wait mode par ho.', 'green');
+      }
       async hostStartOnlineMatch() {
         if (window.onlineSync && window.onlineSync.ready && window.onlineSync.roomCode) await window.updateCloudRoom({ status: 'started' });
         const roster = this.lobbyPlayers.length >= 2 ? this.lobbyPlayers.map(p => ({ name: p.name, avatar: p.avatar, isAI: false })) : [{ name: this.profile.username, avatar: this.profile.avatar, isAI: false }, { name: 'Bhai / Dost', avatar: '🤴', isAI: true }];
