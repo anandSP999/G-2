@@ -1228,15 +1228,25 @@
 
       create3DDice() {
         if (!this.is3D) return;
-        this.diceMeshes.forEach(d => this.scene.remove(d)); this.diceMeshes = [];
-        const skin = SHOP_CATALOG.dice.find(d => d.id === (app?.profile?.equippedDice || 'white')) || SHOP_CATALOG.dice[0];
+        this.diceMeshes.forEach(d => this.scene.remove(d));
+        this.diceMeshes = [];
         const makeTex = (num) => {
-          const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d');
-          ctx.fillStyle = '#' + skin.color.toString(16).padStart(6, '0'); ctx.fillRect(0, 0, 128, 128);
+          const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
           ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 120, 120);
-          ctx.fillStyle = '#' + skin.pip.toString(16).padStart(6, '0');
-          const dots = { 1:[[64,64]], 2:[[36,36],[92,92]], 3:[[32,32],[64,64],[96,96]], 4:[[36,36],[92,36],[36,92],[92,92]], 5:[[36,36],[92,36],[64,64],[36,92],[92,92]], 6:[[36,30],[92,30],[36,64],[92,64],[36,98],[92,98]] };
-          (dots[num] || []).forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2); ctx.fill(); });
+          ctx.fillStyle = '#0f172a';
+          const pips = {
+            1: [[64, 64]],
+            2: [[36, 36], [92, 92]],
+            3: [[36, 36], [64, 64], [92, 92]],
+            4: [[36, 36], [92, 36], [36, 92], [92, 92]],
+            5: [[36, 36], [92, 36], [64, 64], [36, 92], [92, 92]],
+            6: [[36, 32], [92, 32], [36, 64], [92, 64], [36, 96], [92, 96]]
+          };
+          (pips[num] || pips[1]).forEach(([px, py]) => {
+            ctx.beginPath(); ctx.arc(px, py, 11, 0, Math.PI * 2); ctx.fill();
+          });
           return new THREE.CanvasTexture(c);
         };
         const mats = [3, 4, 1, 6, 2, 5].map(n => new THREE.MeshStandardMaterial({ map: makeTex(n), roughness: 0.25 }));
@@ -1469,222 +1479,10 @@
           }
         });
         this.updateHUD();
-      }
-      logEvent(msg) { const b = document.getElementById('game-log'); const r = document.createElement('div'); r.innerHTML = msg; b.prepend(r); }
-      addLedger(label, amt, col = 'text-white') { this.ledger.unshift({ label, amountStr: amt, colorClass: col, time: `R${this.round}` }); if (this.ledger.length > 30) this.ledger.pop(); }
-      adjustPlayerCash(player, delta, reason = '') {
-        if (!player || delta === 0) return;
-        player.cash += delta;
-        if (delta > 0) sfx.playCashIn(); else sfx.playCashOut();
-        if (player.id === 0 && reason) this.addLedger(reason, (delta > 0 ? '+' : '-') + formatINR(Math.abs(delta)), delta > 0 ? 'text-emerald-400' : 'text-red-400');
-        this.updateHUD(); this.spawnCashDeltaBadge(player.id, delta);
-        this.pushOnlineState();
-      }
-      spawnCashDeltaBadge(playerId, delta) {
-        const card = document.getElementById(`hud-player-card-${playerId}`); if (!card) return;
-        const fc = delta > 0 ? ['ring-4', 'ring-emerald-400'] : ['ring-4', 'ring-red-500'];
-        card.classList.add(...fc); setTimeout(() => card.classList.remove(...fc), 950);
-        const badge = document.createElement('div'); const plus = delta > 0;
-        badge.className = `pointer-events-none absolute left-1/2 ${plus ? 'top-1 cash-delta-plus bg-emerald-600 border-emerald-200' : 'bottom-1 cash-delta-minus bg-red-600 border-red-200'} z-40 px-2.5 py-0.5 rounded-full border-2 font-display font-extrabold text-xs text-white shadow-2xl whitespace-nowrap`;
-        badge.textContent = (plus ? '+' : '-') + formatINR(Math.abs(delta));
-        card.appendChild(badge); setTimeout(() => badge.remove(), 1700);
-      }
-      getOwnedPropertiesForPlayer(pid) { return Object.entries(this.tileStates).filter(([, st]) => st.ownerId === pid).map(([idx, st]) => ({ tile: BOARD_TILES[Number(idx)], st })); }
-      calcPlayerNetWorth(p) {
-        let val = 0;
-        Object.entries(this.tileStates).forEach(([idx, st]) => { if (st.ownerId === p.id) { const t = BOARD_TILES[idx]; val += (st.mortgaged ? Math.floor(t.price * 0.5) : t.price) + st.buildingLevel * t.buildCost; } });
-        return p.cash + val - p.debt;
-      }
-      updateHUD() {
-        const c = document.getElementById('hud-players'); c.innerHTML = '';
-        this.players.forEach((p, idx) => {
-          const owned = this.getOwnedPropertiesForPlayer(p.id);
-          const dots = owned.slice(0, 6).map(o => `<span class="inline-block w-2 h-2 rounded-full border border-white/60" style="background:${o.tile.color}"></span>`).join('');
-          const card = document.createElement('div'); card.id = `hud-player-card-${p.id}`;
-          card.onclick = () => app.openMyPropertiesModal(p.id);
-          card.className = `relative cursor-pointer royal-panel px-2.5 py-1.5 flex items-center gap-2 transition ${idx === this.currentPlayerIdx && !p.bankrupt ? 'turn-glow border-amber-300 scale-105' : 'opacity-90'} ${p.bankrupt ? 'grayscale opacity-40' : ''}`;
-          card.innerHTML = `<div class="w-8 h-8 rounded-xl flex items-center justify-center text-lg border border-white/70" style="background:${p.cssColor}">${p.isAI ? '🤖' : p.avatar}</div><div class="leading-tight"><div class="text-[11px] font-bold text-white flex items-center gap-1"><span>${p.name}</span>${p.debt > 0 ? '<span class="text-[9px] px-1 rounded bg-red-700 text-red-100">LOAN</span>' : ''}</div><div class="font-display text-xs sm:text-sm font-extrabold text-amber-300">${p.bankrupt ? 'HAR GAYA' : formatINR(p.cash)}</div><div class="flex items-center gap-1 text-[9px] text-blue-200"><span>🏠 ${owned.length}</span><span class="flex items-center gap-0.5">${dots}</span></div></div>`;
-          c.appendChild(card);
-        });
-        document.getElementById('hud-owned-count').textContent = this.getOwnedPropertiesForPlayer(0).length;
-        document.getElementById('hud-round').textContent = `${this.round} / ${this.maxRounds}`;
-        const cp = this.currentPlayer;
-        const myTurn = this.isMyOnlineTurn();
-        document.getElementById('hud-turn-avatar').textContent = cp.isAI ? '🤖' : cp.avatar;
-        const rBtn = document.getElementById('btn-roll-dice'), eBtn = document.getElementById('btn-end-turn'), jBtn = document.getElementById('btn-pay-jail');
-        if (cp.isAI) { rBtn.classList.add('hidden'); eBtn.classList.add('hidden'); jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `🤖 ${cp.name} Ki Baari — Live Chal!`; }
-        else if (!myTurn) { rBtn.classList.add('hidden'); eBtn.classList.add('hidden'); jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `⏳ ${cp.name} Ki Baari Hai — Intezar Karo!`; }
-        else if (this.phase === 'ROLL') { rBtn.classList.remove('hidden'); rBtn.disabled = false; eBtn.classList.add('hidden'); jBtn.classList.toggle('hidden', !cp.inJail || cp.cash < 5000); document.getElementById('hud-turn-text').textContent = `${cp.name} Ki Baari — Dice Ghumaao!`; }
-        else if (this.phase === 'MOVING') { rBtn.disabled = true; jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `${cp.name} Ki Goti Chal Rahi Hai...`; }
-        else { rBtn.classList.add('hidden'); jBtn.classList.add('hidden'); eBtn.classList.remove('hidden'); document.getElementById('hud-turn-text').textContent = `${cp.name} — Agli Baari Do`; }
-      }
-      handleRollClick() {
-        if (!this.isMyOnlineTurn()) { app.toast(`Abhi ${this.currentPlayer.name} ki baari hai!`, 'red'); return; }
-        if (this.phase === 'ROLL' && !this.currentPlayer.isAI) { this.hideSpotlightCardOnly(); this.executeDiceRoll(); }
-      }
-      payJailFine() { const p = this.currentPlayer; if (!p.inJail || p.cash < 5000) return; p.inJail = false; p.jailTurns = 0; this.freeParkingPot += 5000; this.adjustPlayerCash(p, -5000, 'Jail Bail Di'); }
-      executeDiceRoll() {
-        this.phase = 'MOVING'; this.updateHUD(); sfx.dice();
-        const d1 = Math.floor(Math.random() * 6) + 1, d2 = Math.floor(Math.random() * 6) + 1, total = d1 + d2, dbl = d1 === d2;
-        board3D.rollDice3D(d1, d2, () => {
-          document.getElementById('die1-badge').textContent = d1; document.getElementById('die2-badge').textContent = d2; document.getElementById('dice-total-text').textContent = total;
-          const p = this.currentPlayer;
-          this.logEvent(`🎲 <strong>${p.name}</strong>: ${d1}+${d2}=${total}${dbl ? ' (DOUBLES!)' : ''}`);
-          if (p.inJail) {
-            if (dbl) { p.inJail = false; p.jailTurns = 0; }
-            else { p.jailTurns++; if (p.jailTurns >= 3) { p.inJail = false; p.jailTurns = 0; this.adjustPlayerCash(p, -5000, 'Jail Bail'); } else { board3D.setCameraFocus('overview'); this.phase = 'END_TURN'; this.updateHUD(); this.scheduleAiIfNeeded(); return; } }
-          }
-          if (dbl) { this.consecutiveDoubles++; if (this.consecutiveDoubles >= 3) { this.sendPlayerToJail(p); return; } } else this.consecutiveDoubles = 0;
-          this.animateTokenSteps(p, total, () => this.resolveLandedTile(p, dbl));
-        });
-      }
-      animateTokenSteps(player, steps, onDone) {
-        let rem = steps;
-        const next = () => {
-          if (rem <= 0) { onDone(); return; }
-          rem--; player.pos = (player.pos + 1) % 40; sfx.step();
-          if (player.pos === 0) { this.logEvent(`💰 ${player.name} ne GO paar kiya (+₹20,000)!`); this.adjustPlayerCash(player, 20000, 'GO Tankhwa'); }
-          board3D.movePlayerTokenVisual(player.id, player.pos, true, true);
-          setTimeout(() => { board3D.movePlayerTokenVisual(player.id, player.pos, false, true); this.updateHUD(); next(); }, 165);
-        }; next();
-      }
-      sendPlayerToJail(p) { p.pos = 10; p.inJail = true; p.jailTurns = 0; board3D.movePlayerTokenVisual(p.id, 10, false, true); setTimeout(() => board3D.setCameraFocus('overview'), 900); this.phase = 'END_TURN'; this.updateHUD(); this.scheduleAiIfNeeded(); }
-      showSpotlightCard(tileIdx, player, botBought, onDone) {
-        const tile = BOARD_TILES[tileIdx], st = this.tileStates[tileIdx];
-        this.spotlightTileIdx = tileIdx; this.spotlightCallback = onDone;
-        board3D.focusOnTileCloseUp(tileIdx);
-        document.getElementById('spot-header').style.background = tile.color;
-        document.getElementById('spot-group').textContent = tile.group.toUpperCase();
-        document.getElementById('spot-name').textContent = tile.name;
-        const buyBtn = document.getElementById('spot-buy-btn'), skipBtn = document.getElementById('spot-skip-btn');
-        if (st.ownerId === null) {
-          document.getElementById('spot-price-line').textContent = `Ye Ghar ${formatINR(tile.price)} Ka Hai!`;
-          document.getElementById('spot-rent-line').textContent = `Base Rent: ${formatINR(tile.rent[0])} • Hotel: ${formatINR(tile.rent[4])}`;
-          if (player.isAI) { buyBtn.classList.add('hidden'); skipBtn.classList.add('hidden'); document.getElementById('spot-rent-line').textContent = botBought ? `🤖 ${player.name} ne kharid liya!` : `🤖 ${player.name} ne chhod diya.`; }
-          else { buyBtn.classList.remove('hidden'); skipBtn.classList.remove('hidden'); buyBtn.disabled = player.cash < tile.price; buyBtn.textContent = `Kharido (${formatINR(tile.price)})`; skipBtn.textContent = 'Chhodo'; }
-        } else {
-          document.getElementById('spot-price-line').textContent = st.ownerId === player.id ? 'Ye Tumhara Ghar Hai!' : `${this.players[st.ownerId].name} Ka Ghar`;
-          document.getElementById('spot-rent-line').textContent = `Rent: ${formatINR(this.calculateTileRent(tileIdx))}`;
-          buyBtn.classList.add('hidden'); skipBtn.classList.toggle('hidden', player.isAI); skipBtn.textContent = 'Wapas View';
+        if (this.mode === 'ONLINE' && this.isMyOnlineTurn() && this.phase === 'ROLL') {
+          app.toast(`🎲 Tumhari Baari Hai (${this.currentPlayer.name})! Dice Ghumaao!`, 'gold');
+          sfx.click();
         }
-        document.getElementById('spotlight-property-card').classList.remove('hidden');
-        if (player.isAI) setTimeout(() => this.dismissSpotlightCard(), 1400);
-      }
-      buyFromSpotlight() { if (this.spotlightTileIdx !== null && this.purchaseTileForPlayer(this.currentPlayer, this.spotlightTileIdx)) this.dismissSpotlightCard(); }
-      hideSpotlightCardOnly() { document.getElementById('spotlight-property-card').classList.add('hidden'); this.spotlightTileIdx = null; }
-      dismissSpotlightCard() { this.hideSpotlightCardOnly(); board3D.setCameraFocus('overview'); const cb = this.spotlightCallback; this.spotlightCallback = null; if (cb) cb(); }
-      resolveLandedTile(player, dbl) {
-        const tile = BOARD_TILES[player.pos];
-        const done = () => {
-          this.checkBankruptcy(player); if (this.checkVictoryCondition()) return;
-          if (dbl && !player.inJail && !player.bankrupt) { this.phase = 'ROLL'; app.toast(`${player.name} ke Doubles! Ek aur baari!`, 'gold'); } else this.phase = 'END_TURN';
-          this.updateHUD(); this.scheduleAiIfNeeded();
-        };
-        if (tile.type === 'property') {
-          const st = this.tileStates[tile.id];
-          if (st.ownerId === null) {
-            if (player.isAI) { const willBuy = (player.cash - tile.price >= (this.aiDifficulty === 'Hard' ? 25000 : 12000)); if (willBuy) this.purchaseTileForPlayer(player, tile.id); this.showSpotlightCard(tile.id, player, willBuy, done); }
-            else this.showSpotlightCard(tile.id, player, false, done);
-          } else if (st.ownerId === player.id) this.showSpotlightCard(tile.id, player, false, done);
-          else {
-            const owner = this.players[st.ownerId];
-            if (!st.mortgaged && !owner.inJail) { const r = this.calculateTileRent(tile.id); this.adjustPlayerCash(player, -r, `Rent Diya: ${tile.name}`); this.adjustPlayerCash(owner, r, `Rent Aaya: ${tile.name}`); }
-            this.showSpotlightCard(tile.id, player, false, done);
-          }
-        } else if (tile.type === 'tax') { this.freeParkingPot += tile.amount; this.adjustPlayerCash(player, -tile.amount, tile.name); setTimeout(() => board3D.setCameraFocus('overview'), 700); done(); }
-        else if (tile.type === 'bonus') { this.adjustPlayerCash(player, tile.amount, tile.name); setTimeout(() => board3D.setCameraFocus('overview'), 700); done(); }
-        else if (tile.type === 'parking') { const pot = this.freeParkingPot; this.freeParkingPot = 10000; this.adjustPlayerCash(player, pot, 'Free Parking Jackpot'); setTimeout(() => board3D.setCameraFocus('overview'), 700); done(); }
-        else if (tile.type === 'gotojail') { sfx.rent(); this.sendPlayerToJail(player); }
-        else if (tile.type === 'chance' || tile.type === 'community') {
-          const d = tile.type === 'chance' ? CHANCE_CARDS : COMMUNITY_CARDS;
-          const card = d[Math.floor(Math.random() * d.length)]; sfx.card();
-          if (!player.isAI) { document.getElementById('card-deck-badge').textContent = card.deck; document.getElementById('card-icon').textContent = card.icon; document.getElementById('card-title').textContent = card.title; document.getElementById('card-desc').textContent = card.desc; app.openModal('modal-card'); }
-          if (typeof card.cash === 'number') this.adjustPlayerCash(player, card.cash, card.title);
-          else if (card.goJail) { this.sendPlayerToJail(player); return; }
-          else if (typeof card.moveTo === 'number') { player.pos = card.moveTo; this.adjustPlayerCash(player, 20000, 'GO Bonus'); board3D.movePlayerTokenVisual(player.id, 0, false, true); }
-          setTimeout(() => board3D.setCameraFocus('overview'), 700); done();
-        } else { setTimeout(() => board3D.setCameraFocus('overview'), 600); done(); }
-      }
-      hasColorMonopoly(pid, grp) { return grp !== 'Transport' && BOARD_TILES.filter(t => t.type === 'property' && t.group === grp).every(t => this.tileStates[t.id].ownerId === pid); }
-      calculateTileRent(idx) { const t = BOARD_TILES[idx], st = this.tileStates[idx]; let r = t.rent[st.buildingLevel] || t.rent[0]; if (st.buildingLevel === 0 && st.ownerId !== null && this.hasColorMonopoly(st.ownerId, t.group)) r *= 2; return r; }
-      purchaseTileForPlayer(p, idx) {
-        const t = BOARD_TILES[idx], st = this.tileStates[idx];
-        if (st.ownerId !== null || p.cash < t.price) return false;
-        st.ownerId = p.id; st.buildingLevel = 0; st.mortgaged = false;
-        board3D.updateTileVisuals(idx, p.hexColor, 0, false);
-        this.adjustPlayerCash(p, -t.price, `Kharida: ${t.name}`);
-        this.logEvent(`🏢 <strong>${p.name}</strong> ne ${t.name} kharid liya!`);
-        if (p.id === 0) app.awardXP(40);
-        return true;
-      }
-      inspectTile(idx) {
-        const t = BOARD_TILES[idx]; if (t.type !== 'property') { app.toast(`${t.name}: ${t.sub || 'Special Tile'}`, 'blue'); return; }
-        this.selectedTileIdx = idx; const st = this.tileStates[idx], cp = this.currentPlayer;
-        const lvls = ['Khaali Zameen', '1 Chhota Ghar 🏠', '2 Medium Ghar 🏡', '3 Bade Ghar 🏘️', 'Luxury Hotel 🏨'];
-        document.getElementById('prop-modal-header').style.background = t.color;
-        document.getElementById('prop-modal-group').textContent = t.group.toUpperCase();
-        document.getElementById('prop-modal-name').textContent = t.name;
-        document.getElementById('prop-price').textContent = formatINR(t.price);
-        t.rent.forEach((rv, i) => document.getElementById(`prop-rent-${i}`).textContent = formatINR(rv));
-        document.getElementById('prop-build-cost').textContent = formatINR(t.buildCost);
-        document.getElementById('prop-mortgage-val').textContent = formatINR(Math.floor(t.price * 0.5));
-        document.getElementById('prop-modal-owner-badge').textContent = st.ownerId === null ? 'Khaali Plot' : `Malik: ${this.players[st.ownerId].name}`;
-        document.getElementById('prop-modal-level-badge').textContent = lvls[st.buildingLevel];
-        const isOwner = st.ownerId === cp.id && !cp.isAI;
-        const canBuy = st.ownerId === null && !cp.isAI && cp.pos === idx && cp.cash >= t.price;
-        document.getElementById('btn-prop-buy').classList.toggle('hidden', st.ownerId !== null);
-        document.getElementById('btn-prop-buy').disabled = !canBuy;
-        document.getElementById('btn-prop-build').disabled = !(isOwner && !st.mortgaged && st.buildingLevel < 4 && cp.cash >= t.buildCost);
-        document.getElementById('btn-prop-sell-bldg').disabled = !(isOwner && st.buildingLevel > 0);
-        document.getElementById('btn-prop-mortgage').disabled = !(isOwner && st.buildingLevel === 0);
-        app.openModal('modal-property');
-      }
-      buyCurrentProperty() { if (this.selectedTileIdx !== null && this.purchaseTileForPlayer(this.currentPlayer, this.selectedTileIdx)) { this.hideSpotlightCardOnly(); this.inspectTile(this.selectedTileIdx); } }
-      upgradeSelectedProperty() {
-        const idx = this.selectedTileIdx, t = BOARD_TILES[idx], st = this.tileStates[idx], cp = this.currentPlayer;
-        if (st.ownerId !== cp.id || st.mortgaged || st.buildingLevel >= 4 || cp.cash < t.buildCost) return;
-        st.buildingLevel++; board3D.updateTileVisuals(idx, cp.hexColor, st.buildingLevel, false); sfx.build();
-        this.adjustPlayerCash(cp, -t.buildCost, `Ghar Upgrade: ${t.name}`); this.inspectTile(idx);
-      }
-      downgradeSelectedProperty() {
-        const idx = this.selectedTileIdx, t = BOARD_TILES[idx], st = this.tileStates[idx], cp = this.currentPlayer;
-        if (st.ownerId !== cp.id || st.buildingLevel <= 0) return;
-        st.buildingLevel--; board3D.updateTileVisuals(idx, cp.hexColor, st.buildingLevel, st.mortgaged);
-        this.adjustPlayerCash(cp, Math.floor(t.buildCost * 0.5), `Ghar Becha: ${t.name}`); this.inspectTile(idx);
-      }
-      toggleMortgageSelected() {
-        const idx = this.selectedTileIdx, t = BOARD_TILES[idx], st = this.tileStates[idx], cp = this.currentPlayer;
-        if (st.ownerId !== cp.id || st.buildingLevel > 0) return;
-        if (!st.mortgaged) { st.mortgaged = true; this.adjustPlayerCash(cp, Math.floor(t.price * 0.5), `Girvi Rakha: ${t.name}`); }
-        else { const cost = Math.floor(t.price * 0.55); if (cp.cash < cost) return; st.mortgaged = false; this.adjustPlayerCash(cp, -cost, `Girvi Chhudaya: ${t.name}`); }
-        board3D.updateTileVisuals(idx, cp.hexColor, st.buildingLevel, st.mortgaged); this.inspectTile(idx);
-      }
-      takeBankLoan(amt) {
-        const h = this.players[0]; if (!h || h.debt + amt > 100000) { app.toast('Max Loan limit ₹1,00,000 hai!', 'red'); return; }
-        h.debt += Math.round(amt * 1.1); this.adjustPlayerCash(h, amt, 'Bank Loan (+10% Byaaj)'); app.refreshBankModal();
-      }
-      repayBankLoan(amt) {
-        const h = this.players[0]; if (!h || h.debt <= 0) return; const pay = Math.min(h.debt, amt); if (h.cash < pay) { app.toast('Cash kam hai!', 'red'); return; }
-        h.debt -= pay; this.adjustPlayerCash(h, -pay, 'Bank Loan Wapas'); app.refreshBankModal();
-      }
-      repayAllBankLoan() { const h = this.players[0]; if (h && h.debt > 0) this.repayBankLoan(h.debt); }
-      testCashDelta(d) { const h = this.players[0]; if (h) { this.adjustPlayerCash(h, d, d > 0 ? 'Test Bonus' : 'Test Kharcha'); app.refreshBankModal(); } }
-      testClaimCurrentPlot() {
-        const h = this.players[0]; if (!h) return;
-        const free = BOARD_TILES.find(t => t.type === 'property' && this.tileStates[t.id].ownerId === null);
-        if (!free) { app.toast('Saare plots bik chuke!', 'red'); return; }
-        this.tileStates[free.id] = { ownerId: h.id, buildingLevel: 0, mortgaged: false };
-        board3D.updateTileVisuals(free.id, h.hexColor, 0, false); sfx.playCashIn(); this.updateHUD(); app.openMyPropertiesModal(0);
-      }
-      proposeTrade() { app.toast('Sauda bhej diya!', 'green'); app.closeModal('modal-trade'); }
-      scheduleAiIfNeeded() {
-        if (!this.active || !this.currentPlayer?.isAI) return;
-        if (this.aiTimer) clearTimeout(this.aiTimer);
-        this.aiTimer = setTimeout(() => {
-          if (!this.active || !this.currentPlayer.isAI) return;
-          if (this.phase === 'ROLL') this.executeDiceRoll();
-          else if (this.phase === 'END_TURN') { board3D.setCameraFocus('overview'); this.endTurn(); }
-        }, 850);
       }
       endTurn() {
         if (!this.isMyOnlineTurn()) { app.toast(`Abhi ${this.currentPlayer.name} ki baari hai!`, 'red'); return; }
@@ -1692,63 +1490,59 @@
         let next = (this.currentPlayerIdx + 1) % this.players.length;
         if (next <= this.currentPlayerIdx) this.round++;
         if (this.round > this.maxRounds) { this.finishMatchEarly(); return; }
-        this.currentPlayerIdx = next; this.phase = 'ROLL'; this.updateHUD(); this.pushOnlineState(); this.scheduleAiIfNeeded();
-      }
-      checkBankruptcy(p) { if (p.cash < 0) { p.bankrupt = true; p.cash = 0; board3D.hidePlayerTokenVisual(p.id); } }
-      checkVictoryCondition() { if (this.players.filter(p => !p.bankrupt).length <= 1) { this.finishMatchEarly(); return true; } return false; }
-      finishMatchEarly() {
-        this.active = false; this.hideSpotlightCardOnly();
-        const ranked = [...this.players].map(p => ({ ...p, nw: p.bankrupt ? -1 : this.calcPlayerNetWorth(p) })).sort((a, b) => b.nw - a.nw);
-        const won = ranked[0].id === 0;
-        app.recordMatchResult(won, ranked.find(r => r.id === 0)?.nw || 0);
-        document.getElementById('res-headline').textContent = won ? 'TUM JEET GAYE!' : `${ranked[0].name.toUpperCase()} JEETA!`;
-        document.getElementById('res-rankings').innerHTML = ranked.map((r, i) => `<div class="flex justify-between bg-[#08173d] border border-blue-400/30 rounded-xl p-3"><span class="font-bold text-white">#${i+1} ${r.name}</span><span class="font-display text-emerald-400 font-bold">${formatINR(Math.max(0, r.nw))}</span></div>`).join('');
-        sfx.win(); app.openModal('modal-results');
+        this.currentPlayerIdx = next; this.phase = 'ROLL';
+        this.updateHUD();
+        this.pushOnlineState();
+        this.scheduleAiIfNeeded();
       }
     }
 
     class BusinessEmpireApp {
       constructor() {
-        this.profile = { loggedIn: false, username: 'Ganesh_91', avatar: '😎', coins: 250000, level: 5, xp: 420, gamesPlayed: 18, gamesWon: 12, bestNetWorth: 1520000, ownedTokens: ['car'], equippedToken: 'car', ownedDice: ['white'], equippedDice: 'white', ownedThemes: ['royal'], equippedTheme: 'royal', dailyClaimedDay: 2 };
-        this.lobbyPlayers = []; this.splashCompleted = false; this.isOnlineHost = false;
+        this.profile = {
+          username: 'Ganesh_91',
+          avatar: '😎',
+          level: 5,
+          xp: 1200,
+          coins: 250000,
+          gamesPlayed: 18,
+          gamesWon: 12,
+          bestNetWorth: 1520000,
+          loggedIn: false,
+          isGuest: false,
+          email: '',
+          uid: '',
+          equippedTheme: 'royal'
+        };
+        this.isOnlineHost = false;
+        this.lobbyPlayers = [];
       }
+
       initSplash() {
         this.renderAvatarPicker();
-        let pct = 0;
-        this.splashTimer = setInterval(() => {
-          pct = Math.min(100, pct + 14);
-          const bar = document.getElementById('splash-bar');
-          const txt = document.getElementById('splash-percent');
-          if (bar) bar.style.width = pct + '%';
-          if (txt) txt.textContent = pct + '%';
-          if (pct >= 100) this.finishSplashNow();
-        }, 100);
-      }
-      finishSplashNow() {
-        if (this.splashCompleted) return;
-        this.splashCompleted = true;
-        if (this.splashTimer) {
-          clearInterval(this.splashTimer);
-          this.splashTimer = null;
-        }
-        // Strictly require verified Google account — never bypass to menu with demo/guest state
-        const currentFbUser = window.firebaseAuthInstance?.currentUser;
-        if (currentFbUser) {
-          this.onGoogleAuthSuccess(currentFbUser);
-        } else {
-          this.profile.loggedIn = false;
-          this.showScreen('screen-login');
-        }
+        const bar = document.getElementById('splash-bar');
+        const pct = document.getElementById('splash-percent');
+        let p = 0;
+        const t = setInterval(() => {
+          p = Math.min(100, p + Math.floor(Math.random() * 12) + 8);
+          if (bar) bar.style.width = p + '%';
+          if (pct) pct.textContent = p + '%';
+          if (p >= 100) {
+            clearInterval(t);
+            setTimeout(() => {
+              this.syncProfileUI();
+              this.showScreen('screen-login');
+            }, 350);
+          }
+        }, 90);
       }
 
       renderAvatarPicker() {
-        const box = document.getElementById('avatar-picker');
-        box.innerHTML = AVATARS.map(av => `
-          <button type="button" onclick="app.selectAvatar('${av}')"
-            class="av-opt py-2 rounded-xl border ${this.profile.avatar === av ? 'bg-amber-400/30 border-amber-300 scale-105' : 'bg-blue-950/80 border-blue-400/30'} text-xl transition">
-            ${av}
-          </button>
-        `).join('');
+        const el = document.getElementById('avatar-picker');
+        if (!el) return;
+        el.innerHTML = AVATARS.map(av =>
+          `<button onclick="app.selectAvatar('${av}')" class="w-10 h-10 rounded-xl text-xl flex items-center justify-center border-2 transition ${this.profile.avatar === av ? 'bg-amber-400 border-white scale-110' : 'bg-blue-950/80 border-blue-400/40 hover:border-amber-300'}">${av}</button>`
+        ).join('');
       }
 
       selectAvatar(av) {
