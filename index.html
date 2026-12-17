@@ -1423,6 +1423,53 @@
         app.showScreen('screen-game'); this.updateHUD(); this.scheduleAiIfNeeded();
       }
       get currentPlayer() { return this.players[this.currentPlayerIdx]; }
+      isMyOnlineTurn() {
+        if (this.mode !== 'ONLINE') return true;
+        return this.currentPlayer && this.currentPlayer.name === app.profile.username;
+      }
+      pushOnlineState() {
+        if (this.mode !== 'ONLINE' || !window.onlineSync?.ready || !window.onlineSync?.roomCode) return;
+        const payload = {
+          currentPlayerIdx: this.currentPlayerIdx,
+          round: this.round,
+          phase: this.phase,
+          freeParkingPot: this.freeParkingPot,
+          players: this.players.map(p => ({
+            id: p.id, name: p.name, avatar: p.avatar, isAI: p.isAI,
+            cash: p.cash, debt: p.debt, pos: p.pos,
+            inJail: p.inJail, jailTurns: p.jailTurns, bankrupt: p.bankrupt,
+            hexColor: p.hexColor, cssColor: p.cssColor
+          })),
+          tileStates: this.tileStates,
+          updatedAt: Date.now()
+        };
+        window.updateCloudRoom({ gameState: payload });
+      }
+      applyRemoteState(gs) {
+        if (!gs || !Array.isArray(gs.players)) return;
+        const oldCash = {};
+        this.players.forEach(p => { oldCash[p.id] = p.cash; });
+        this.currentPlayerIdx = gs.currentPlayerIdx ?? this.currentPlayerIdx;
+        this.round = gs.round ?? this.round;
+        this.phase = gs.phase ?? this.phase;
+        this.freeParkingPot = gs.freeParkingPot ?? this.freeParkingPot;
+        this.players = gs.players;
+        if (gs.tileStates) {
+          this.tileStates = gs.tileStates;
+          Object.entries(this.tileStates).forEach(([idx, st]) => {
+            const ownerColor = st.ownerId !== null && this.players[st.ownerId] ? this.players[st.ownerId].hexColor : null;
+            board3D.updateTileVisuals(Number(idx), ownerColor, st.buildingLevel || 0, !!st.mortgaged);
+          });
+        }
+        this.players.forEach(p => {
+          if (p.bankrupt) board3D.hidePlayerTokenVisual(p.id);
+          else board3D.movePlayerTokenVisual(p.id, p.pos, false, false);
+          if (typeof oldCash[p.id] === 'number' && oldCash[p.id] !== p.cash) {
+            this.spawnCashDeltaBadge(p.id, p.cash - oldCash[p.id]);
+          }
+        });
+        this.updateHUD();
+      }
       logEvent(msg) { const b = document.getElementById('game-log'); const r = document.createElement('div'); r.innerHTML = msg; b.prepend(r); }
       addLedger(label, amt, col = 'text-white') { this.ledger.unshift({ label, amountStr: amt, colorClass: col, time: `R${this.round}` }); if (this.ledger.length > 30) this.ledger.pop(); }
       adjustPlayerCash(player, delta, reason = '') {
@@ -1431,6 +1478,7 @@
         if (delta > 0) sfx.playCashIn(); else sfx.playCashOut();
         if (player.id === 0 && reason) this.addLedger(reason, (delta > 0 ? '+' : '-') + formatINR(Math.abs(delta)), delta > 0 ? 'text-emerald-400' : 'text-red-400');
         this.updateHUD(); this.spawnCashDeltaBadge(player.id, delta);
+        this.pushOnlineState();
       }
       spawnCashDeltaBadge(playerId, delta) {
         const card = document.getElementById(`hud-player-card-${playerId}`); if (!card) return;
@@ -1461,14 +1509,19 @@
         document.getElementById('hud-owned-count').textContent = this.getOwnedPropertiesForPlayer(0).length;
         document.getElementById('hud-round').textContent = `${this.round} / ${this.maxRounds}`;
         const cp = this.currentPlayer;
+        const myTurn = this.isMyOnlineTurn();
         document.getElementById('hud-turn-avatar').textContent = cp.isAI ? '🤖' : cp.avatar;
         const rBtn = document.getElementById('btn-roll-dice'), eBtn = document.getElementById('btn-end-turn'), jBtn = document.getElementById('btn-pay-jail');
         if (cp.isAI) { rBtn.classList.add('hidden'); eBtn.classList.add('hidden'); jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `🤖 ${cp.name} Ki Baari — Live Chal!`; }
+        else if (!myTurn) { rBtn.classList.add('hidden'); eBtn.classList.add('hidden'); jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `⏳ ${cp.name} Ki Baari Hai — Intezar Karo!`; }
         else if (this.phase === 'ROLL') { rBtn.classList.remove('hidden'); rBtn.disabled = false; eBtn.classList.add('hidden'); jBtn.classList.toggle('hidden', !cp.inJail || cp.cash < 5000); document.getElementById('hud-turn-text').textContent = `${cp.name} Ki Baari — Dice Ghumaao!`; }
         else if (this.phase === 'MOVING') { rBtn.disabled = true; jBtn.classList.add('hidden'); document.getElementById('hud-turn-text').textContent = `${cp.name} Ki Goti Chal Rahi Hai...`; }
         else { rBtn.classList.add('hidden'); jBtn.classList.add('hidden'); eBtn.classList.remove('hidden'); document.getElementById('hud-turn-text').textContent = `${cp.name} — Agli Baari Do`; }
       }
-      handleRollClick() { if (this.phase === 'ROLL' && !this.currentPlayer.isAI) { this.hideSpotlightCardOnly(); this.executeDiceRoll(); } }
+      handleRollClick() {
+        if (!this.isMyOnlineTurn()) { app.toast(`Abhi ${this.currentPlayer.name} ki baari hai!`, 'red'); return; }
+        if (this.phase === 'ROLL' && !this.currentPlayer.isAI) { this.hideSpotlightCardOnly(); this.executeDiceRoll(); }
+      }
       payJailFine() { const p = this.currentPlayer; if (!p.inJail || p.cash < 5000) return; p.inJail = false; p.jailTurns = 0; this.freeParkingPot += 5000; this.adjustPlayerCash(p, -5000, 'Jail Bail Di'); }
       executeDiceRoll() {
         this.phase = 'MOVING'; this.updateHUD(); sfx.dice();
@@ -1634,11 +1687,12 @@
         }, 850);
       }
       endTurn() {
+        if (!this.isMyOnlineTurn()) { app.toast(`Abhi ${this.currentPlayer.name} ki baari hai!`, 'red'); return; }
         if (this.phase === 'MOVING') return; this.hideSpotlightCardOnly(); board3D.setCameraFocus('overview'); this.consecutiveDoubles = 0;
         let next = (this.currentPlayerIdx + 1) % this.players.length;
         if (next <= this.currentPlayerIdx) this.round++;
         if (this.round > this.maxRounds) { this.finishMatchEarly(); return; }
-        this.currentPlayerIdx = next; this.phase = 'ROLL'; this.updateHUD(); this.scheduleAiIfNeeded();
+        this.currentPlayerIdx = next; this.phase = 'ROLL'; this.updateHUD(); this.pushOnlineState(); this.scheduleAiIfNeeded();
       }
       checkBankruptcy(p) { if (p.cash < 0) { p.bankrupt = true; p.cash = 0; board3D.hidePlayerTokenVisual(p.id); } }
       checkVictoryCondition() { if (this.players.filter(p => !p.bankrupt).length <= 1) { this.finishMatchEarly(); return true; } return false; }
