@@ -1935,6 +1935,9 @@
         if (data.status === 'started' && !game.active) {
           game.startNewMatch({ mode: 'ONLINE', playersConfig: this.lobbyPlayers.map(p => ({ name: p.name, avatar: p.avatar, isAI: false })) });
         }
+        if (data.gameState && game.active && game.mode === 'ONLINE') {
+          game.applyRemoteState(data.gameState);
+        }
       }
       renderLobbyPlayers() {
         document.getElementById('lobby-players-list').innerHTML = this.lobbyPlayers.map(p => `<div class="flex items-center justify-between bg-[#08173d] border border-blue-400/35 rounded-xl px-3.5 py-2.5"><div class="flex items-center gap-3"><span class="w-9 h-9 rounded-xl bg-blue-700 flex items-center justify-center text-xl">${p.avatar}</span><span class="font-bold text-sm text-white">${p.name}</span></div><span class="px-3 py-1 rounded-full text-xs font-extrabold ${p.ready ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-amber-950'}">${p.isHost ? 'Host' : (p.ready ? 'Ready' : 'Wait')}</span></div>`).join('');
